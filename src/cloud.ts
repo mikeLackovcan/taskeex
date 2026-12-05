@@ -29,6 +29,7 @@ import {
 import { firebaseConfig, useEmulator } from './firebase-config'
 import type { Task } from './schedule'
 import { sortTasks, type Diff, type Events } from './sync'
+import type { Journal, Page } from './journal'
 
 /** Lets Taskeex make its own calendar in Google Calendar and manage the events on it, and nothing else. */
 const CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created'
@@ -201,3 +202,25 @@ export const claimCalendar = (uid: string, calendarId: string) =>
 
 export const setCalendarId = (uid: string, calendarId: string | null) =>
   setDoc(doc(db, 'users', uid), { calendarId }, { merge: true })
+
+// ---------- Journal pages in the account ----------
+
+const journalOf = (uid: string) => collection(db, 'users', uid, 'journal')
+
+/** Call `cb` with every journal page now and again whenever one changes, on any device. */
+export const listenJournal = (uid: string, cb: (journal: Journal) => void, onError: (e: Error) => void) =>
+  onSnapshot(
+    journalOf(uid),
+    (snap) => cb(Object.fromEntries(snap.docs.map((d) => [d.id, d.data() as Page]))),
+    onError,
+  )
+
+/** Save the given days' pages. */
+export async function pushJournal(uid: string, pages: Journal) {
+  const batch = writeBatch(db)
+  for (const [day, page] of Object.entries(pages)) {
+    const blocks = page.blocks.map((b) => Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)))
+    batch.set(doc(journalOf(uid), day), { blocks, updatedAt: page.updatedAt })
+  }
+  await batch.commit()
+}

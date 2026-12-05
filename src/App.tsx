@@ -3,6 +3,9 @@ import { useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd } from './quickadd'
+import { JournalIcon, JournalSheet } from './JournalSheet'
+import { isEmpty, type Journal } from './journal'
+import { useJournalCloud } from './useJournalCloud'
 import {
   DndContext,
   DragOverlay,
@@ -50,6 +53,15 @@ const HEAD = 'head:'
 /** Drop target id of a day's "any time" lane: dropping there puts the task on that day with no set time. */
 const ANY = 'any:'
 const THEME_KEY = 'taskeex.theme'
+const JOURNAL_KEY = 'taskeex.journal.v1'
+
+function loadJournal(): Journal {
+  try {
+    return JSON.parse(localStorage.getItem(JOURNAL_KEY) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
 const THEMES = ['system', 'light', 'dark'] as const
 type Theme = (typeof THEMES)[number]
 /** How long a bubble must be held over a day in the phone's strip before the grid switches to it. */
@@ -178,6 +190,17 @@ export default function App() {
   }, [theme])
   const isPhone = useIsPhone()
   const cloud = useCloud(tasks, setTasks)
+  const [journal, setJournal] = useState<Journal>(loadJournal)
+  /** The day whose journal page is open, if any. */
+  const [journalDay, setJournalDay] = useState<string | null>(null)
+  useJournalCloud(cloud.account, journal, setJournal)
+  useEffect(() => {
+    try {
+      localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal))
+    } catch {
+      // kept for this visit only
+    }
+  }, [journal])
   const [accountOpen, setAccountOpen] = useState(false)
   const [spreadOpen, setSpreadOpen] = useState(false)
   /** An empty time that was tapped, waiting for the new task's name. */
@@ -387,6 +410,7 @@ export default function App() {
           isToday={key === todayKey}
           selected={isPhone && key === selectedDay}
           count={onDay(tasks, key).filter((t) => !t.done).length}
+          written={!!journal[key] && !isEmpty(journal[key].blocks)}
           onSelect={() => {
             setSlide(null)
             setSelectedDay(key)
@@ -439,6 +463,7 @@ export default function App() {
           cloud={cloud}
           onAccount={() => setAccountOpen(true)}
           onSpread={() => setSpreadOpen(true)}
+          onJournal={() => setJournalDay(isPhone ? selectedDay : todayKey)}
         >
           {isPhone && heads}
           {isPhone && lane}
@@ -564,6 +589,21 @@ export default function App() {
         />
       )}
 
+      {journalDay && (
+        <JournalSheet
+          day={journalDay}
+          isToday={journalDay === todayKey}
+          blocks={journal[journalDay]?.blocks ?? []}
+          onChange={(blocks) => setJournal((j) => ({ ...j, [journalDay]: { blocks, updatedAt: Date.now() } }))}
+          onDay={(step) => {
+            const next = dayKey(addDays(new Date(`${journalDay}T00:00`), step))
+            setJournalDay(next)
+            showDay(next)
+          }}
+          onClose={() => setJournalDay(null)}
+        />
+      )}
+
       {accountOpen && <AccountSheet cloud={cloud} onClose={() => setAccountOpen(false)} />}
 
       {spreadOpen && (
@@ -625,6 +665,7 @@ function Tray(props: {
   cloud: Cloud
   onAccount: () => void
   onSpread: () => void
+  onJournal: () => void
   children?: React.ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: TRAY })
@@ -657,6 +698,9 @@ function Tray(props: {
             +
           </button>
         )}
+        <button type="button" className="ghost theme" onClick={props.onJournal} aria-label="Journal" title="Journal">
+          <JournalIcon />
+        </button>
         <button
           type="button"
           className="ghost theme"
@@ -978,7 +1022,14 @@ function NewTaskSheet(props: { day: string; start: number; onClose: () => void; 
   )
 }
 
-function DayHead(props: { day: string; isToday: boolean; selected: boolean; count: number; onSelect: () => void }) {
+function DayHead(props: {
+  day: string
+  isToday: boolean
+  selected: boolean
+  count: number
+  written?: boolean
+  onSelect: () => void
+}) {
   const { setNodeRef, isOver } = useDroppable({ id: HEAD + props.day })
   const cls = ['head', isOver && 'over', props.isToday && 'today', props.selected && 'selected'].filter(Boolean).join(' ')
   return (
@@ -991,6 +1042,7 @@ function DayHead(props: { day: string; isToday: boolean; selected: boolean; coun
       <span>{weekday(props.day, 'short')}</span>
       <b>{Number(props.day.slice(8))}</b>
       <i className={props.count ? 'dot on' : 'dot'} aria-hidden="true" />
+      {props.written && <i className="pen" aria-hidden="true" title="Journal written" />}
     </button>
   )
 }
