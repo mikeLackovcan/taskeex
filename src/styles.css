@@ -1193,3 +1193,256 @@ button {
     animation: none;
   }
 }
+
+/* ---------- journal ---------- */
+
+.head {
+  position: relative;
+}
+
+/* a short line under a day that has a journal entry */
+.head .pen {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--b5);
+  translate: -50% 0;
+}
+
+.journal-backdrop {
+  place-items: stretch end;
+  padding: 0;
+}
+
+.journal {
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  height: 100%;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  animation: slide-in-right 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes slide-in-right {
+  from {
+    translate: 40px 0;
+    opacity: 0;
+  }
+}
+
+.journal-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 16px 16px 12px;
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.journal-day {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+
+.journal-day small {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.journal-day h2 {
+  margin: 2px 0 0;
+  overflow: hidden;
+  font: 600 20px/1.25 var(--display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.journal-head .close {
+  font-size: 18px;
+}
+
+.journal-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 20px 28px calc(32px + env(safe-area-inset-bottom, 0px));
+  -webkit-overflow-scrolling: touch;
+}
+
+.jb {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.jb textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: 400 17px/1.55 var(--text);
+  resize: none;
+  overflow: hidden;
+}
+
+.jb textarea:focus {
+  outline: 0;
+}
+
+.jb textarea::placeholder {
+  color: var(--muted);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+/* the hint shows only on the line being written, and on an empty page */
+.jb textarea:focus::placeholder,
+.jb:only-of-type textarea::placeholder {
+  opacity: 0.7;
+}
+
+.jb-h1 textarea {
+  margin-top: 14px;
+  font: 600 28px/1.25 var(--display);
+}
+
+.jb-h2 textarea {
+  margin-top: 10px;
+  font: 600 21px/1.3 var(--display);
+}
+
+.jb-h1:first-child textarea,
+.jb-h2:first-child textarea {
+  margin-top: 0;
+}
+
+.jb-mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 12px 4px 0 8px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.jb-todo input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 6px 0 0 2px;
+  accent-color: var(--accent);
+}
+
+.jb-todo.checked textarea {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.jb-quote {
+  margin: 4px 0;
+  padding-left: 14px;
+  border-left: 3px solid var(--ink);
+}
+
+.jb-quote textarea {
+  font-size: 18px;
+  font-style: italic;
+}
+
+.journal-tail {
+  flex: 1;
+  min-height: 120px;
+  border: 0;
+  background: none;
+  cursor: text;
+}
+
+.slash-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 5;
+  width: 240px;
+  margin: 4px 0 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  list-style: none;
+  animation: pop 0.12s;
+}
+
+.slash-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 15px;
+  text-align: left;
+}
+
+.slash-menu button.lit,
+.slash-menu button:hover {
+  background: var(--accent-soft);
+}
+
+.slash-menu kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font: 500 12px/1 ui-monospace, monospace;
+}
+
+.slash-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+  font: 600 13px/1 var(--display);
+}
+
+.si-text::before { content: 'Aa'; }
+.si-h1::before { content: 'H1'; }
+.si-h2::before { content: 'H2'; }
+.si-bullet::before { content: '•'; font-size: 18px; }
+.si-todo::before { content: '☐'; font-size: 15px; }
+.si-quote::before { content: '❝'; }
+
+@media (max-width: 760px) {
+  .journal-backdrop {
+    place-items: stretch;
+  }
+
+  .journal {
+    width: 100%;
+    border-radius: 0;
+    animation-name: rise;
+  }
+
+  .journal-page {
+    padding: 16px 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .jb-h1 textarea {
+    font-size: 26px;
+  }
+}
