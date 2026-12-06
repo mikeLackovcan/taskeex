@@ -11,6 +11,16 @@ import {
   type Block,
   type BlockType,
 } from './journal'
+import type { Task } from './schedule'
+
+/** The empty page asks one small question, which fits the time of day. */
+function prompt(isToday: boolean, now = new Date()) {
+  if (!isToday) return 'How did the day go?'
+  const h = now.getHours()
+  if (h < 12) return 'What matters most today?'
+  if (h >= 17) return 'How did today go? What went well?'
+  return PLACEHOLDER.text
+}
 
 const PLACEHOLDER: Record<BlockType, string> = {
   text: 'Write, or type / for headings, lists and checkboxes',
@@ -40,6 +50,11 @@ export function JournalSheet(props: {
   onChange: (blocks: Block[]) => void
   onDay: (step: number) => void
   onClose: () => void
+  /** Tasks done on this day, shown above the page. */
+  done?: Task[]
+  /** Undone tasks the day can still be closed with. */
+  leftCount?: number
+  onCloseDay?: () => void
 }) {
   // An unwritten day shows one empty line; it is saved only once something is typed.
   const blank = useMemo(() => block(), [props.day])
@@ -176,6 +191,20 @@ export function JournalSheet(props: {
             ✕
           </button>
         </header>
+        {(!!props.done?.length || !!props.leftCount) && (
+          <div className="journal-done">
+            {props.done?.map((t) => (
+              <span key={t.id} className="done-chip">
+                <span aria-hidden="true">✓</span> {t.title}
+              </span>
+            ))}
+            {!!props.leftCount && props.onCloseDay && (
+              <button type="button" className="done-chip close-chip" onClick={props.onCloseDay}>
+                Close the day · {props.leftCount} left
+              </button>
+            )}
+          </div>
+        )}
         <div className="journal-page">
           {blocks.map((b, i) => {
             const choices = menuFor(b)
@@ -197,7 +226,13 @@ export function JournalSheet(props: {
                   }}
                   rows={1}
                   value={b.text}
-                  placeholder={i === 0 || b.type !== 'text' ? PLACEHOLDER[b.type] : ''}
+                  placeholder={
+                    i === 0 && b.type === 'text' && blocks.length === 1
+                      ? prompt(props.isToday)
+                      : i === 0 || b.type !== 'text'
+                        ? PLACEHOLDER[b.type]
+                        : ''
+                  }
                   aria-label={PLACEHOLDER[b.type]}
                   onChange={(e) => onInput(b, e.target.value)}
                   onKeyDown={(e) => onKeyDown(b, i, e)}

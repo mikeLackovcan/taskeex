@@ -1446,3 +1446,193 @@ button {
     font-size: 26px;
   }
 }
+
+/* ---------- today line: now / next, how full the day is, close the day ---------- */
+
+.today-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  margin-left: auto;
+  font-size: 13px;
+}
+
+.tray .today-line {
+  margin: 0 0 8px;
+}
+
+.tl-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.tl-task b {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-task span {
+  flex: none;
+  color: var(--muted);
+}
+
+.tl-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.tl-dot.live {
+  background: var(--now);
+  animation: breathe 2s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.tl-load {
+  color: var(--muted);
+}
+
+.tl-load.full {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tl-close,
+.close-chip {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* ---------- close the day ---------- */
+
+.sheet.close-day {
+  width: min(520px, 100%);
+}
+
+.close-day .sheet-note b {
+  color: var(--ink);
+}
+
+.left-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  margin: 12px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.left-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+  animation: rise 0.18s;
+}
+
+.left-title {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.left-title small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.left-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pill {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+.pill.done {
+  border-color: transparent;
+  background: var(--b1);
+  color: var(--bubble-ink);
+  font-weight: 600;
+}
+
+.pill.ghost {
+  min-width: 0;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+/* ---------- journal: what got done ---------- */
+
+.journal-done {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 28px 0;
+}
+
+.done-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--b1);
+  color: var(--bubble-ink);
+  font-size: 13px;
+}
+
+.close-chip {
+  min-height: 30px;
+  background: none;
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .left-actions {
+    width: 100%;
+  }
+
+  .left-actions .pill {
+    flex: 1;
+    padding: 0 6px;
+  }
+
+  .journal-done {
+    padding: 12px 20px 0;
+  }
+}
