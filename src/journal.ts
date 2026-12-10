@@ -26,6 +26,8 @@ export type Block = {
   open?: boolean
   /** A page block links to this page. */
   ref?: string
+  /** A to-do that is also a task in the planner. */
+  task?: string
 }
 
 export type Page = {
@@ -471,7 +473,7 @@ export const pageLink = (j: Journal, key: string) => `[${titleOf(j, key).replace
 
 /** Pages and days that link to `key`, by a page block or a link in a line. */
 export function backlinks(j: Journal, key: string): string[] {
-  const mark = `(page:${key})`
+  const mark = isDayKey(key) ? `(day:${key})` : `(page:${key})`
   return Object.keys(j)
     .filter((k) => k !== key && live(j[k]) && (isPageKey(k) || isDayKey(k)))
     .filter((k) => j[k].blocks.some((b) => b.ref === key || b.text.includes(mark)))
@@ -519,3 +521,60 @@ export function onThisDay(j: Journal, day: string): { key: string; label: string
   for (let y = 1; y <= 5; y++) look(12 * y, y === 1 ? 'A year ago' : `${y} years ago`)
   return out
 }
+
+// ---------- dates in a line ----------
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+
+const keyOf = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+const plus = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00`)
+  d.setDate(d.getDate() + n)
+  return keyOf(d)
+}
+
+/** How a date reads inside a line: "Fri 12 Dec", with the year only when it is not this year. */
+export function dayLabel(day: string, today: string) {
+  const d = new Date(`${day}T00:00`)
+  const other = day.slice(0, 4) !== today.slice(0, 4)
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(other ? { year: 'numeric' } : {}) })
+}
+
+/** Dates to offer after "@", best first: today, tomorrow, weekdays, or a date typed as "12 dec", "12.12." or "2026-12-12". */
+export function dateChoices(query: string, today: string): { key: string; name: string }[] {
+  const q = query.trim().toLowerCase()
+  const named: { key: string; name: string }[] = [
+    { key: today, name: 'Today' },
+    { key: plus(today, 1), name: 'Tomorrow' },
+    { key: plus(today, -1), name: 'Yesterday' },
+  ]
+  const dow = new Date(`${today}T00:00`).getDay()
+  for (let n = 2; n <= 7; n++) {
+    const w = WEEKDAYS[(dow + n) % 7]
+    named.push({ key: plus(today, n), name: w[0].toUpperCase() + w.slice(1) })
+  }
+  const out = named.filter((c) => !q || c.name.toLowerCase().startsWith(q))
+  const year = Number(today.slice(0, 4))
+  const typed = (() => {
+    let m = q.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
+    if (m) return [Number(m[1]), Number(m[2]), Number(m[3])]
+    m = q.match(/^(\d{1,2})[./](\d{1,2})\.?(?:(\d{4}))?$/)
+    if (m) return [m[3] ? Number(m[3]) : year, Number(m[2]), Number(m[1])]
+    m = q.match(/^(\d{1,2})\.? ?([a-z]{3})[a-z]*(?: (\d{4}))?$/)
+    if (m && MONTHS.includes(m[2])) return [m[3] ? Number(m[3]) : year, MONTHS.indexOf(m[2]) + 1, Number(m[1])]
+    return null
+  })()
+  if (typed) {
+    const [y, mo, d] = typed
+    const date = new Date(y, mo - 1, d)
+    if (date.getMonth() === mo - 1 && date.getDate() === d) {
+      const key = keyOf(date)
+      if (!out.some((c) => c.key === key)) out.unshift({ key, name: dayLabel(key, today) })
+    }
+  }
+  return out.slice(0, 7)
+}
+
+/** A date inside a line is written as a Markdown link to "day:<date>". */
+export const dayLink = (day: string, today: string) => `[${dayLabel(day, today)}](day:${day})`
