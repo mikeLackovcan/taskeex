@@ -76,6 +76,10 @@ export const block = (type: BlockType = 'text', text = '', indent = 0): Block =>
 
 export const isDayKey = (key: string) => /^\d{4}-\d{2}-\d{2}$/.test(key)
 export const newPageKey = () => `p-${newId()}`
+/** Free pages the person made, as opposed to days and saved templates. */
+export const isPageKey = (key: string) => key.startsWith('p-')
+/** Where the person's own day template is kept. */
+export const DAY_TEMPLATE = 't-day'
 
 /** A page with nothing written on it counts as no page. */
 export const isEmpty = (blocks: Block[]) => blocks.every((b) => !b.text.trim() && b.type !== 'divider' && b.type !== 'page')
@@ -308,7 +312,7 @@ export const longDay = (day: string) =>
 export function childPages(j: Journal, parent?: string): string[] {
   return Object.keys(j)
     .filter((k) => {
-      if (isDayKey(k) || !live(j[k])) return false
+      if (!isPageKey(k) || !live(j[k])) return false
       const p = j[k].parent
       // A page whose parent is missing or is a day shows at the top level.
       if (parent === undefined) return !p || isDayKey(p) || !live(j[p])
@@ -387,7 +391,7 @@ export type Hit = { key: string; title: string; snippet: string; day: boolean }
 /** Pages whose title or writing contains every word of `query`, best first. */
 export function search(j: Journal, query: string, limit = 30): Hit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  const keys = Object.keys(j).filter((k) => live(j[k]) && (!isDayKey(k) || !isEmpty(j[k].blocks)))
+  const keys = Object.keys(j).filter((k) => live(j[k]) && (isPageKey(k) || (isDayKey(k) && !isEmpty(j[k].blocks))))
   if (!words.length)
     return keys
       .sort((a, b) => j[b].updatedAt - j[a].updatedAt)
@@ -458,4 +462,60 @@ export function toMarkdown(j: Journal, key: string): string {
     out.push(pad + line)
   })
   return `${out.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`
+}
+
+// ---------- links between pages ----------
+
+/** A link to a page inside a line is written as a Markdown link to "page:<key>". */
+export const pageLink = (j: Journal, key: string) => `[${titleOf(j, key).replace(/[[\]]/g, '')}](page:${key})`
+
+/** Pages and days that link to `key`, by a page block or a link in a line. */
+export function backlinks(j: Journal, key: string): string[] {
+  const mark = `(page:${key})`
+  return Object.keys(j)
+    .filter((k) => k !== key && live(j[k]) && (isPageKey(k) || isDayKey(k)))
+    .filter((k) => j[k].blocks.some((b) => b.ref === key || b.text.includes(mark)))
+    .sort((a, b) => j[b].updatedAt - j[a].updatedAt)
+}
+
+/** Free pages whose title starts with or contains `query`, for the [[ picker. */
+export function findPages(j: Journal, query: string, limit = 6): string[] {
+  const q = query.trim().toLowerCase()
+  return Object.keys(j)
+    .filter((k) => isPageKey(k) && live(j[k]))
+    .map((k) => ({ k, t: titleOf(j, k).toLowerCase() }))
+    .filter(({ t }) => !q || t.includes(q))
+    .sort((a, b) => Number(b.t.startsWith(q)) - Number(a.t.startsWith(q)) || j[b.k].updatedAt - j[a.k].updatedAt)
+    .slice(0, limit)
+    .map(({ k }) => k)
+}
+
+// ---------- looking back ----------
+
+const shift = (day: string, months: number) => {
+  const d = new Date(`${day}T00:00`)
+  const want = d.getDate()
+  d.setDate(1)
+  d.setMonth(d.getMonth() + months)
+  // A day that the month does not have (31 February) has nothing to show.
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()
+  if (want > last) return null
+  d.setDate(want)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const b0 = (p: Page) => p.blocks.find((b) => b.ref)?.ref
+
+/** Written day pages from the same date a month, six months and years ago. */
+export function onThisDay(j: Journal, day: string): { key: string; label: string; line: string }[] {
+  const out: { key: string; label: string; line: string }[] = []
+  const look = (months: number, label: string) => {
+    const k = shift(day, -months)
+    const p = k && j[k]
+    if (k && p && !isEmpty(p.blocks)) out.push({ key: k, label, line: p.blocks.find((b) => b.text.trim())?.text ?? (b0(p) ? `📄 ${titleOf(j, b0(p)!)}` : '') })
+  }
+  look(1, 'A month ago')
+  look(6, 'Six months ago')
+  for (let y = 1; y <= 5; y++) look(12 * y, y === 1 ? 'A year ago' : `${y} years ago`)
+  return out
 }
