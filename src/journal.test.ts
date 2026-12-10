@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  backlinks,
   changedDays,
+  findPages,
+  onThisDay,
+  pageLink,
   childPages,
   duplicate,
   forget,
@@ -209,5 +213,35 @@ describe('free pages', () => {
       },
     }
     expect(toMarkdown(j, 'p-1')).toBe('# 🌱 Plan\n\n## Goals\n1. Run\n2. Read\n  - [x] Book\n---\n')
+  })
+})
+
+describe('links and looking back', () => {
+  const j: Journal = {
+    'p-a': { title: 'Alpha', updatedAt: 1, blocks: [] },
+    'p-b': { title: 'Beta notes', updatedAt: 2, blocks: [ib('x', 'text', 'see [Alpha](page:p-a)')] },
+    't-day': { updatedAt: 3, blocks: [ib('y', 'text', 'template')] },
+    '2026-11-10': { updatedAt: 4, blocks: [ib('z', 'text', 'first snow')] },
+    '2025-12-10': { updatedAt: 5, blocks: [ib('w', 'page', '', 0, { ref: 'p-a' })] },
+  }
+  it('finds what links to a page', () => {
+    expect(backlinks(j, 'p-a')).toEqual(['2025-12-10', 'p-b'])
+  })
+  it('suggests pages by title, best match first, and never templates', () => {
+    expect(findPages(j, 'be')).toEqual(['p-b'])
+    expect(findPages(j, '')).toEqual(['p-b', 'p-a'])
+    expect(childPages(j)).toEqual(['p-a', 'p-b'])
+  })
+  it('writes a page link', () => {
+    expect(pageLink(j, 'p-b')).toBe('[Beta notes](page:p-b)')
+  })
+  it('looks back a month and a year', () => {
+    expect(onThisDay(j, '2026-12-10').map((x) => [x.key, x.label])).toEqual([
+      ['2026-11-10', 'A month ago'],
+      ['2025-12-10', 'A year ago'],
+    ])
+  })
+  it('skips dates a month does not have', () => {
+    expect(onThisDay({ '2026-02-28': { updatedAt: 1, blocks: [ib('a', 'text', 'x')] } }, '2026-03-31')).toEqual([])
   })
 })

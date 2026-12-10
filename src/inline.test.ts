@@ -41,3 +41,9 @@ describe('wrap', () => {
     expect(link('see docs', 4, 8, 'https://a.b').text).toBe('see [docs](https://a.b)')
   })
 })
+
+describe('page links', () => {
+  it('reads a link to a page', () => {
+    expect(parseInline('see [Plan](page:p-1)')[1]).toMatchObject({ text: 'Plan', href: 'page:p-1' })
+  })
+})
