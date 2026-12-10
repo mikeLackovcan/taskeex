@@ -227,3 +227,15 @@ export function moveCopy(tasks: Task[], id: string, from: string, to: string, pl
   )
   return placed.map((t) => (t.id === id && t.day ? { ...t, day: anchor } : t))
 }
+
+/** How long a task with this name usually takes: the middle length of earlier tasks with the same name. */
+export function usualDuration(tasks: Task[], title: string): number | undefined {
+  const name = title.trim().toLowerCase()
+  if (!name) return undefined
+  const lengths = tasks
+    .filter((t) => t.title.trim().toLowerCase() === name)
+    .map((t) => t.duration)
+    .sort((a, b) => a - b)
+  if (!lengths.length) return undefined
+  return lengths[Math.floor((lengths.length - 1) / 2)]
+}

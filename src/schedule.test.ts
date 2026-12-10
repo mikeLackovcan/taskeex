@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freeStartAt, moveToDay, setDay, nextFreeSlot, placeAt, resize, rollOver, schedule, setStart, unschedule, weekStart, dayKey, occursOn, onDay, toggleDoneOn, moveCopy, setRepeat, type Task } from './schedule'
+import { freeStartAt, moveToDay, setDay, nextFreeSlot, placeAt, resize, rollOver, schedule, setStart, unschedule, weekStart, dayKey, occursOn, onDay, toggleDoneOn, moveCopy, setRepeat, usualDuration, type Task } from './schedule'
 
 const t = (id: string, start: number, duration: number): Task => ({ id, title: id, duration, day: '2026-11-12', start })
 
@@ -175,5 +175,13 @@ describe('repeating tasks', () => {
   it('do not roll over', () => {
     const ts = [{ ...r('d', '2026-11-10', 'daily', 600), rolling: true }]
     expect(rollOver(ts, new Date('2026-11-12T12:00'))).toEqual(ts)
+  })
+})
+
+describe('usualDuration', () => {
+  it('uses the middle length of tasks with the same name', () => {
+    const t = (title: string, duration: number) => ({ id: title + duration, title, duration })
+    expect(usualDuration([t('Gym', 60), t('gym ', 90), t('Gym', 45), t('Read', 20)], 'gym')).toBe(60)
+    expect(usualDuration([t('Gym', 60)], 'Swim')).toBeUndefined()
   })
 })

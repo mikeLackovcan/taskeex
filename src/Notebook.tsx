@@ -68,6 +68,9 @@ type Props = {
   leftCount: (day: string) => number
   onCloseDay: (day: string) => void
   onDay: (step: number) => void
+  tasks: Task[]
+  onMakeTask: (text: string) => string
+  onTaskDone: (id: string) => void
 }
 
 /** Days and free pages, side by side: a small Notion inside the planner. */
@@ -382,6 +385,10 @@ export function Notebook(props: Props) {
                     prompt={dayPrompt(openKey === props.todayKey)}
                     journal={journal}
                     onOpenPage={go}
+                    todayKey={props.todayKey}
+                    tasks={props.tasks}
+                    onMakeTask={props.onMakeTask}
+                    onTaskDone={props.onTaskDone}
                     onNewPage={(t) => addPage(undefined, false, t)}
                   >
                     {isEmpty(page?.blocks ?? []) && (
@@ -473,6 +480,10 @@ export function Notebook(props: Props) {
                     prompt="Write, or type / for headings, lists, toggles and more"
                     journal={journal}
                     onOpenPage={go}
+                    todayKey={props.todayKey}
+                    tasks={props.tasks}
+                    onMakeTask={props.onMakeTask}
+                    onTaskDone={props.onTaskDone}
                     onNewPage={(t) => addPage(openKey, false, t)}
                     focusSignal={focusSignal}
                     noAutoFocus={!page.title}

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   backlinks,
   changedDays,
+  dateChoices,
+  dayLink,
   findPages,
   onThisDay,
   pageLink,
@@ -243,5 +245,26 @@ describe('links and looking back', () => {
   })
   it('skips dates a month does not have', () => {
     expect(onThisDay({ '2026-02-28': { updatedAt: 1, blocks: [ib('a', 'text', 'x')] } }, '2026-03-31')).toEqual([])
+  })
+})
+
+describe('dates in a line', () => {
+  it('offers today, tomorrow and weekdays', () => {
+    const c = dateChoices('', '2026-12-10')
+    expect(c.slice(0, 3).map((x) => x.name)).toEqual(['Today', 'Tomorrow', 'Yesterday'])
+    expect(dateChoices('tom', '2026-12-10')).toEqual([{ key: '2026-12-11', name: 'Tomorrow' }])
+    expect(dateChoices('mon', '2026-12-10')[0].key).toBe('2026-12-14')
+  })
+  it('reads typed dates', () => {
+    expect(dateChoices('24 dec', '2026-12-10')[0].key).toBe('2026-12-24')
+    expect(dateChoices('1.2.', '2026-12-10')[0].key).toBe('2026-02-01')
+    expect(dateChoices('2027-01-05', '2026-12-10')[0].key).toBe('2027-01-05')
+    expect(dateChoices('31.2.', '2026-12-10')).toEqual([])
+  })
+  it('writes a day link that pages can find', () => {
+    const link = dayLink('2026-12-24', '2026-12-10')
+    expect(link).toMatch(/\(day:2026-12-24\)$/)
+    const j: Journal = { 'p-x': { title: 'Xmas', updatedAt: 1, blocks: [ib('a', 'text', `plan for ${link}`)] } }
+    expect(backlinks(j, '2026-12-24')).toEqual(['p-x'])
   })
 })
