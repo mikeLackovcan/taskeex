@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   backlinks,
+  allMarkdown,
+  backup,
   changedDays,
+  duplicatePage,
+  favourites,
+  movePage,
+  moveTargets,
+  readBackup,
   dateChoices,
   dayLink,
   findPages,
@@ -266,5 +273,39 @@ describe('dates in a line', () => {
     expect(link).toMatch(/\(day:2026-12-24\)$/)
     const j: Journal = { 'p-x': { title: 'Xmas', updatedAt: 1, blocks: [ib('a', 'text', `plan for ${link}`)] } }
     expect(backlinks(j, '2026-12-24')).toEqual(['p-x'])
+  })
+})
+
+describe('moving, copying and backing up', () => {
+  const base = (): Journal => ({
+    'p-a': { title: 'A', created: 1, updatedAt: 1, blocks: [ib('x', 'text', 'hello')] },
+    'p-b': { title: 'B', parent: 'p-a', created: 2, updatedAt: 1, blocks: [] },
+    'p-c': { title: 'C', created: 3, updatedAt: 1, blocks: [], fav: true },
+    '2026-12-12': { updatedAt: 1, blocks: [ib('d', 'text', 'snow')] },
+  })
+  it('moves a page into another, never into itself', () => {
+    const j = base()
+    expect(movePage(j, 'p-c', 'p-b', 5)['p-c'].parent).toBe('p-b')
+    expect(movePage(j, 'p-a', 'p-b')).toBe(j)
+    expect(movePage(j, 'p-b', undefined, 5)['p-b'].parent).toBeUndefined()
+    expect(moveTargets(j, 'p-a')).toEqual(['p-c'])
+  })
+  it('duplicates a page with new block ids', () => {
+    const r = duplicatePage(base(), 'p-a', 9)
+    expect(r.journal[r.key].title).toBe('A (copy)')
+    expect(r.journal[r.key].blocks[0].id).not.toBe('x')
+  })
+  it('lists favourites', () => {
+    expect(favourites(base())).toEqual(['p-c'])
+  })
+  it('backs up and reads back, and refuses other files', () => {
+    const j = base()
+    expect(readBackup(backup(j))).toEqual(j)
+    expect(readBackup('{"pages":{}}')).toBeNull()
+    expect(readBackup('not json')).toBeNull()
+  })
+  it('writes everything as one Markdown file', () => {
+    const md = allMarkdown(base())
+    expect(md.indexOf('snow')).toBeLessThan(md.indexOf('# A'))
   })
 })

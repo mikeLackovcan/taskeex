@@ -553,6 +553,53 @@ export function Editor(props: Props) {
 
   const overIndex = drag?.over
 
+  // On a phone there is no Tab or Ctrl key, so a small bar above the keyboard does those jobs.
+  const touch = useMemo(() => window.matchMedia('(hover: none)').matches, [])
+  const [keyboard, setKeyboard] = useState(0)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!touch || !vv) return
+    const on = () => setKeyboard(Math.max(0, window.innerHeight - vv.height - vv.offsetTop))
+    vv.addEventListener('resize', on)
+    vv.addEventListener('scroll', on)
+    on()
+    return () => {
+      vv.removeEventListener('resize', on)
+      vv.removeEventListener('scroll', on)
+    }
+  }, [touch])
+  const current = focused ? blocks.find((b) => b.id === focused) : undefined
+  const act = (fn: (b: Block, el: HTMLTextAreaElement) => void) => () => {
+    const el = current && boxes.current.get(current.id)
+    if (current && el) fn(current, el)
+  }
+  const insert = (b: Block, el: HTMLTextAreaElement, str: string) => {
+    const s0 = el.selectionStart
+    const before = b.text.slice(0, s0)
+    const add = str === '@' && before && !/\s$/.test(before) ? ' @' : str
+    const value = before + add + b.text.slice(el.selectionEnd)
+    onInput(b, value, s0 + add.length)
+    setFocusNext({ id: b.id, caret: s0 + add.length })
+  }
+  const keep = (e: React.SyntheticEvent) => e.preventDefault()
+  const tools: { label: string; text: string; run: () => void }[] = current
+    ? [
+        { label: 'Step out', text: '⇤', run: act((b, el) => (save(indent(blocks, b.id, -1)), setFocusNext({ id: b.id, caret: el.selectionStart }))) },
+        { label: 'Tuck in', text: '⇥', run: act((b, el) => (save(indent(blocks, b.id, 1)), setFocusNext({ id: b.id, caret: el.selectionStart }))) },
+        {
+          label: current.type === 'todo' ? 'Back to text' : 'To-do',
+          text: '☐',
+          run: act((b, el) => (save(setType(blocks, b.id, b.type === 'todo' ? 'text' : 'todo')), setFocusNext({ id: b.id, caret: el.selectionStart }))),
+        },
+        { label: 'Bold', text: 'B', run: act((b, el) => edit(b, wrap(b.text, el.selectionStart, el.selectionEnd, '**'))) },
+        { label: 'Italic', text: 'I', run: act((b, el) => edit(b, wrap(b.text, el.selectionStart, el.selectionEnd, '*'))) },
+        { label: 'Link to a page', text: '[[', run: act((b, el) => insert(b, el, '[[')) },
+        { label: 'Date', text: '@', run: act((b, el) => insert(b, el, '@')) },
+        { label: 'Undo', text: '↶', run: () => travel(true) },
+        { label: 'Hide keyboard', text: '⌄', run: act((_b, el) => el.blur()) },
+      ]
+    : []
+
   return (
     <div className="journal-page">
       {shown.map((b) => {
@@ -785,6 +832,23 @@ export function Editor(props: Props) {
           </div>
         )
       })}
+      {touch && current && current.type !== 'code' && (
+        <div className="jb-toolbar" style={{ bottom: keyboard }} role="toolbar" aria-label="Writing tools">
+          {tools.map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              aria-label={t.label}
+              className={`tb-${t.text === 'B' ? 'b' : t.text === 'I' ? 'i' : 'x'}`}
+              onMouseDown={keep}
+              onPointerDown={keep}
+              onClick={t.run}
+            >
+              {t.text}
+            </button>
+          ))}
+        </div>
+      )}
       {props.children}
       <button
         type="button"

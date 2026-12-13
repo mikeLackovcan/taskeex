@@ -39,6 +39,8 @@ export type Page = {
   parent?: string
   /** When a free page was made; pages are listed in this order. */
   created?: number
+  /** Shown under Favourites in the sidebar. */
+  fav?: boolean
   /** When the page was put in the trash. */
   trashed?: number
   /** Deleted for good; kept as a marker so other devices delete it too. */
@@ -578,3 +580,70 @@ export function dateChoices(query: string, today: string): { key: string; name: 
 
 /** A date inside a line is written as a Markdown link to "day:<date>". */
 export const dayLink = (day: string, today: string) => `[${dayLabel(day, today)}](day:${day})`
+
+// ---------- moving, copying and backing up pages ----------
+
+/** Put a page inside another page, or at the top level. Refuses to put a page inside itself. */
+export function movePage(j: Journal, key: string, parent: string | undefined, now = Date.now()): Journal {
+  if (!j[key] || (parent && subtree(j, key).includes(parent))) return j
+  const { parent: _, ...rest } = j[key]
+  return { ...j, [key]: { ...rest, ...(parent ? { parent } : {}), updatedAt: now } }
+}
+
+/** Pages a page could move into: every live free page outside its own branch. */
+export const moveTargets = (j: Journal, key: string) => {
+  const own = subtree(j, key)
+  return Object.keys(j)
+    .filter((k) => isPageKey(k) && live(j[k]) && !own.includes(k))
+    .sort((a, b) => titleOf(j, a).localeCompare(titleOf(j, b)))
+}
+
+/** A copy of a page next to it (pages inside it are not copied). */
+export function duplicatePage(j: Journal, key: string, now = Date.now()): { journal: Journal; key: string } {
+  const p = j[key]
+  const k = newPageKey()
+  const { fav: _, trashed: _t, ...rest } = p
+  const copy: Page = { ...rest, title: `${titleOf(j, key)} (copy)`, blocks: p.blocks.map((b) => ({ ...b, id: newId() })), created: now, updatedAt: now }
+  return { journal: { ...j, [k]: copy }, key: k }
+}
+
+export const favourites = (j: Journal) =>
+  Object.keys(j)
+    .filter((k) => isPageKey(k) && live(j[k]) && j[k].fav)
+    .sort((a, b) => titleOf(j, a).localeCompare(titleOf(j, b)))
+
+const BACKUP_KIND = 'taskeex-notebook'
+
+/** Everything in the notebook as one file to keep somewhere safe. */
+export function backup(j: Journal, now = new Date()): string {
+  const pages = Object.fromEntries(Object.entries(j).filter(([, p]) => !p.gone))
+  return JSON.stringify({ kind: BACKUP_KIND, version: 1, saved: now.toISOString(), pages }, null, 1)
+}
+
+/** Read a backup file. Returns null when the file is not a Taskeex notebook backup. */
+export function readBackup(text: string): Journal | null {
+  try {
+    const data = JSON.parse(text)
+    if (data?.kind !== BACKUP_KIND || typeof data.pages !== 'object' || !data.pages) return null
+    const out: Journal = {}
+    for (const [k, p] of Object.entries(data.pages as Record<string, Page>)) {
+      if (!p || !Array.isArray(p.blocks) || typeof p.updatedAt !== 'number') continue
+      if (!(isDayKey(k) || isPageKey(k) || k === DAY_TEMPLATE)) continue
+      out[k] = { ...p, blocks: p.blocks.filter((b) => b && typeof b.id === 'string' && typeof b.text === 'string') }
+    }
+    return out
+  } catch {
+    return null
+  }
+}
+
+/** Every written page and day as one Markdown file, days in order, then pages. */
+export function allMarkdown(j: Journal): string {
+  const days = Object.keys(j)
+    .filter((k) => isDayKey(k) && live(j[k]) && !isEmpty(j[k].blocks))
+    .sort()
+  const pages = Object.keys(j)
+    .filter((k) => isPageKey(k) && live(j[k]))
+    .sort((a, b) => (j[a].created ?? 0) - (j[b].created ?? 0))
+  return [...days, ...pages].map((k) => toMarkdown(j, k)).join('\n---\n\n')
+}
