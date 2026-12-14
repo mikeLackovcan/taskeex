@@ -36,6 +36,18 @@ import { plainText as plainLine } from './inline'
 
 export const TRASH = 'trash'
 
+/** Soft colour covers; they need no pictures stored anywhere. */
+export const COVERS: Record<string, string> = {
+  sky: 'linear-gradient(120deg, #a1c4fd, #c2e9fb)',
+  peach: 'linear-gradient(120deg, #ffd1a9, #ff9a9e)',
+  mint: 'linear-gradient(120deg, #b7f8db, #50a7c2)',
+  lilac: 'linear-gradient(120deg, #e0c3fc, #8ec5fc)',
+  sun: 'linear-gradient(120deg, #fddb92, #f6a35c)',
+  forest: 'linear-gradient(120deg, #2f6d5a, #93c47d)',
+  night: 'linear-gradient(120deg, #1e2a4a, #4b5d9a)',
+  sand: 'linear-gradient(120deg, #f3e7d3, #d8b88a)',
+}
+
 const ICONS = ['📝', '📌', '💡', '🎯', '📚', '✅', '🌱', '🏃', '🍎', '💼', '🏠', '✈️', '🎨', '🎵', '💰', '❤️', '⭐', '🔥', '🧠', '🛠️', '📅', '☕', '🌙', '🌿']
 
 /** The empty day page asks one small question, which fits the time of day. */
@@ -89,6 +101,7 @@ export function Notebook(props: Props) {
   const [open, setOpen] = useState<Set<string>>(() => new Set())
   const [pageMenu, setPageMenu] = useState(false)
   const [picking, setPicking] = useState(false)
+  const [coverPick, setCoverPick] = useState(false)
   const [focusSignal, setFocusSignal] = useState(0)
   const [note, setNote] = useState<string | null>(null)
   const [moving, setMoving] = useState(false)
@@ -517,7 +530,50 @@ export function Notebook(props: Props) {
                       </button>
                     </div>
                   )}
-                  <div className="nb-pagehead">
+                  {page.cover && COVERS[page.cover] && (
+                    <div className="nb-cover" style={{ background: COVERS[page.cover] }}>
+                      <button type="button" className="nb-cover-btn" onClick={() => setCoverPick((c) => !c)}>
+                        Change cover
+                      </button>
+                    </div>
+                  )}
+                  {coverPick && (
+                    <div className="nb-covers" role="menu" aria-label="Pick a cover">
+                      {Object.entries(COVERS).map(([k, bg]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          role="menuitem"
+                          aria-label={`${k} cover`}
+                          className={page.cover === k ? 'lit' : ''}
+                          style={{ background: bg }}
+                          onClick={() => {
+                            put(openKey, { cover: k })
+                            setCoverPick(false)
+                          }}
+                        />
+                      ))}
+                      {page.cover && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="nb-nocover"
+                          onClick={() => {
+                            put(openKey, { cover: undefined })
+                            setCoverPick(false)
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className={`nb-pagehead${page.cover && page.icon ? ' covered' : ''}`}>
+                    {!page.cover && (
+                      <button type="button" className="nb-addicon nb-addcover" onClick={() => setCoverPick((c) => !c)}>
+                        ▭ Add cover
+                      </button>
+                    )}
                     <div className="nb-icon-wrap">
                       {page.icon ? (
                         <button type="button" className="nb-bigicon" aria-label="Change icon" onClick={() => setPicking((p) => !p)}>
