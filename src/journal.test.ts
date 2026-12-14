@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import { changedDays, joinUp, mergeJournals, readShortcut, setType, split, type Block } from './journal'
+import {
+  changedDays,
+  childPages,
+  duplicate,
+  forget,
+  indent,
+  joinUp,
+  mergeJournals,
+  moveTo,
+  newPage,
+  nudge,
+  numberOf,
+  readShortcut,
+  remove,
+  restore,
+  search,
+  setType,
+  split,
+  toMarkdown,
+  trash,
+  trashed,
+  visible,
+  type Block,
+  type Journal,
+} from './journal'
 
 const b = (id: string, type: Block['type'], text: string): Block => ({ id, type, text })
 
@@ -9,7 +33,11 @@ describe('readShortcut', () => {
     expect(readShortcut('## ')).toEqual({ type: 'h2', text: '' })
     expect(readShortcut('- milk')).toEqual({ type: 'bullet', text: 'milk' })
     expect(readShortcut('[] call mum')).toEqual({ type: 'todo', text: 'call mum' })
-    expect(readShortcut('> quote')).toEqual({ type: 'quote', text: 'quote' })
+    expect(readShortcut('" quote')).toEqual({ type: 'quote', text: 'quote' })
+    expect(readShortcut('> more')).toEqual({ type: 'toggle', text: 'more' })
+    expect(readShortcut('1. first')).toEqual({ type: 'number', text: 'first' })
+    expect(readShortcut('---')).toEqual({ type: 'divider', text: '' })
+    expect(readShortcut('### Small')).toEqual({ type: 'h3', text: 'Small' })
   })
   it('leaves ordinary text alone', () => {
     expect(readShortcut('#hashtag')).toBeNull()
@@ -71,5 +99,115 @@ describe('mergeJournals', () => {
   it('finds the days that changed', () => {
     const p = (t: number) => ({ blocks: [], updatedAt: t })
     expect(changedDays({ a: p(1), b: p(1) }, { a: p(1), b: p(2), c: p(1) })).toEqual(['b', 'c'])
+  })
+})
+
+const ib = (id: string, type: Block['type'], text: string, indent = 0, extra: Partial<Block> = {}): Block =>
+  indent ? { id, type, text, indent, ...extra } : { id, type, text, ...extra }
+const shape = (bs: Block[]) => bs.map((x) => `${'.'.repeat(x.indent ?? 0)}${x.id}`)
+
+describe('nesting', () => {
+  const page = [ib('a', 'bullet', 'A'), ib('b', 'bullet', 'B'), ib('c', 'bullet', 'C', 1), ib('d', 'text', 'D')]
+  it('tucks a block in under the one above, with what is under it', () => {
+    expect(shape(indent(page, 'b', 1))).toEqual(['a', '.b', '..c', 'd'])
+  })
+  it('never more than one step deeper than the block above', () => {
+    expect(indent(page, 'c', 1)).toBe(page)
+    expect(indent(page, 'a', 1)).toBe(page)
+  })
+  it('steps out', () => {
+    expect(shape(indent(page, 'c', -1))).toEqual(['a', 'b', 'c', 'd'])
+  })
+  it('hides what sits inside a closed toggle', () => {
+    const t = [ib('t', 'toggle', 'T', 0, { open: false }), ib('x', 'text', 'x', 1), ib('y', 'text', 'y', 2), ib('z', 'text', 'z')]
+    expect(visible(t).map((x) => x.id)).toEqual(['t', 'z'])
+    expect(visible([{ ...t[0], open: true }, ...t.slice(1)]).map((x) => x.id)).toEqual(['t', 'x', 'y', 'z'])
+  })
+  it('enter on an open toggle starts a line inside it', () => {
+    const r = split([ib('t', 'toggle', 'Title', 0, { open: true })], 't', 5)
+    expect(r.blocks[1].indent).toBe(1)
+  })
+  it('an empty tucked-in list item steps out before it ends the list', () => {
+    const r = split([ib('a', 'bullet', 'A'), ib('b', 'bullet', '', 1)], 'b', 0)
+    expect(shape(r.blocks)).toEqual(['a', 'b'])
+    expect(r.blocks[1].type).toBe('bullet')
+  })
+  it('numbers a list, counting only its own level', () => {
+    const n = [ib('a', 'number', ''), ib('x', 'number', '', 1), ib('b', 'number', ''), ib('t', 'text', ''), ib('c', 'number', '')]
+    expect(['a', 'x', 'b', 'c'].map((id) => numberOf(n, id))).toEqual([1, 1, 2, 1])
+  })
+})
+
+describe('moving blocks', () => {
+  const page = [ib('a', 'text', ''), ib('b', 'toggle', ''), ib('c', 'text', '', 1), ib('d', 'text', '')]
+  it('moves a block with what sits under it', () => {
+    expect(shape(moveTo(page, 'b', 4))).toEqual(['a', 'd', 'b', '.c'])
+    expect(shape(moveTo(page, 'd', 0))).toEqual(['d', 'a', 'b', '.c'])
+  })
+  it('nudges past a whole neighbour', () => {
+    expect(shape(nudge(page, 'd', -1))).toEqual(['a', 'd', 'b', '.c'])
+    expect(shape(nudge(page, 'a', 1))).toEqual(['b', '.c', 'a', 'd'])
+  })
+  it('a block moved to the top cannot stay tucked in', () => {
+    expect(shape(moveTo(page, 'c', 0))).toEqual(['c', 'a', 'b', 'd'])
+  })
+  it('duplicates and removes', () => {
+    const d = duplicate(page, 'b')
+    expect(d.blocks).toHaveLength(6)
+    expect(d.blocks[3].id).toBe(d.focus)
+    expect(shape(remove(page, 'b'))).toEqual(['a', 'c', 'd'])
+  })
+})
+
+describe('free pages', () => {
+  const make = () => {
+    const a = newPage(undefined, 'Ideas')
+    const b = newPage(a.key, 'Books')
+    const j: Journal = { [a.key]: a.page, [b.key]: { ...b.page, created: a.page.created! + 1 }, '2026-12-07': { blocks: [ib('x', 'text', 'ran 5 km')], updatedAt: 5 } }
+    return { j, a: a.key, b: b.key }
+  }
+  it('lists pages inside pages', () => {
+    const { j, a, b } = make()
+    expect(childPages(j)).toEqual([a])
+    expect(childPages(j, a)).toEqual([b])
+  })
+  it('trashes a page with what is inside it, and brings both back', () => {
+    const { j, a, b } = make()
+    const t = trash(j, a, 10)
+    expect(childPages(t)).toEqual([])
+    expect(trashed(t)).toEqual([a])
+    const r = restore(t, a, 11)
+    expect(childPages(r, a)).toEqual([b])
+    expect(r[b].trashed).toBeUndefined()
+  })
+  it('deletes for good, leaving a marker for other devices', () => {
+    const { j, a, b } = make()
+    const f = forget(trash(j, a, 10), a, 12)
+    expect(f[a]).toEqual({ blocks: [], updatedAt: 12, gone: true })
+    expect(f[b].gone).toBe(true)
+    expect(trashed(f)).toEqual([])
+  })
+  it('finds pages and days by what is written', () => {
+    const { j, b } = make()
+    expect(search(j, 'books')[0].key).toBe(b)
+    expect(search(j, '5 km')[0]).toMatchObject({ key: '2026-12-07', day: true, snippet: 'ran 5 km' })
+    expect(search(j, 'nothing here')).toEqual([])
+  })
+  it('writes a page out as Markdown', () => {
+    const j: Journal = {
+      'p-1': {
+        title: 'Plan',
+        icon: '🌱',
+        updatedAt: 1,
+        blocks: [
+          ib('a', 'h1', 'Goals'),
+          ib('b', 'number', 'Run'),
+          ib('c', 'number', 'Read'),
+          ib('d', 'todo', 'Book', 1, { checked: true }),
+          ib('e', 'divider', ''),
+        ],
+      },
+    }
+    expect(toMarkdown(j, 'p-1')).toBe('# 🌱 Plan\n\n## Goals\n1. Run\n2. Read\n  - [x] Book\n---\n')
   })
 })

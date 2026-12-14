@@ -215,12 +215,12 @@ export const listenJournal = (uid: string, cb: (journal: Journal) => void, onErr
     onError,
   )
 
-/** Save the given days' pages. */
+/** Save the given pages. Fields left empty are not written, so a removed icon stays removed. */
 export async function pushJournal(uid: string, pages: Journal) {
+  const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined))
   const batch = writeBatch(db)
-  for (const [day, page] of Object.entries(pages)) {
-    const blocks = page.blocks.map((b) => Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined)))
-    batch.set(doc(journalOf(uid), day), { blocks, updatedAt: page.updatedAt })
+  for (const [key, page] of Object.entries(pages)) {
+    batch.set(doc(journalOf(uid), key), clean({ ...page, blocks: page.blocks.map(clean) }))
   }
   await batch.commit()
 }

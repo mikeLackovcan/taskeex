@@ -3,11 +3,11 @@ import { useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd } from './quickadd'
-import { JournalIcon, JournalSheet } from './JournalSheet'
+import { JournalIcon, Notebook } from './Notebook'
 import { CloseDaySheet } from './CloseDaySheet'
 import { TodayLine } from './TodayLine'
 import { doneOn, leftovers } from './review'
-import { isEmpty, type Journal } from './journal'
+import { isDayKey, isEmpty, type Journal } from './journal'
 import { useJournalCloud } from './useJournalCloud'
 import {
   DndContext,
@@ -194,7 +194,7 @@ export default function App() {
   const isPhone = useIsPhone()
   const cloud = useCloud(tasks, setTasks)
   const [journal, setJournal] = useState<Journal>(loadJournal)
-  /** The day whose journal page is open, if any. */
+  /** The notebook page that is open (a day, or a free page), if any. */
   const [journalDay, setJournalDay] = useState<string | null>(null)
   /** The day being closed: what to do with the tasks that did not happen. */
   const [closingDay, setClosingDay] = useState<string | null>(null)
@@ -609,20 +609,24 @@ export default function App() {
       )}
 
       {journalDay && (
-        <JournalSheet
-          day={journalDay}
-          isToday={journalDay === todayKey}
-          blocks={journal[journalDay]?.blocks ?? []}
-          onChange={(blocks) => setJournal((j) => ({ ...j, [journalDay]: { blocks, updatedAt: Date.now() } }))}
+        <Notebook
+          journal={journal}
+          setJournal={setJournal}
+          openKey={journalDay}
+          onOpen={(key) => {
+            setJournalDay(key)
+            if (isDayKey(key)) showDay(key)
+          }}
+          onClose={() => setJournalDay(null)}
+          todayKey={todayKey}
+          doneOn={(day) => doneOn(tasks, day)}
+          leftCount={(day) => leftovers(tasks, day).length}
+          onCloseDay={(day) => setClosingDay(day)}
           onDay={(step) => {
             const next = dayKey(addDays(new Date(`${journalDay}T00:00`), step))
             setJournalDay(next)
             showDay(next)
           }}
-          onClose={() => setJournalDay(null)}
-          done={doneOn(tasks, journalDay)}
-          leftCount={journalDay <= todayKey ? leftovers(tasks, journalDay).length : 0}
-          onCloseDay={() => setClosingDay(journalDay)}
         />
       )}
 
