@@ -4,6 +4,9 @@ import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRu
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd } from './quickadd'
 import { JournalIcon, JournalSheet } from './JournalSheet'
+import { CloseDaySheet } from './CloseDaySheet'
+import { TodayLine } from './TodayLine'
+import { doneOn, leftovers } from './review'
 import { isEmpty, type Journal } from './journal'
 import { useJournalCloud } from './useJournalCloud'
 import {
@@ -193,6 +196,8 @@ export default function App() {
   const [journal, setJournal] = useState<Journal>(loadJournal)
   /** The day whose journal page is open, if any. */
   const [journalDay, setJournalDay] = useState<string | null>(null)
+  /** The day being closed: what to do with the tasks that did not happen. */
+  const [closingDay, setClosingDay] = useState<string | null>(null)
   useJournalCloud(cloud.account, journal, setJournal)
   useEffect(() => {
     try {
@@ -252,6 +257,18 @@ export default function App() {
   )
 
   const todayKey = dayKey(now)
+  const nowMinutes = now.getHours() * 60 + now.getMinutes()
+  const todayLeft = leftovers(tasks, todayKey)
+  const todayLine = (
+    <TodayLine
+      tasks={tasks}
+      today={todayKey}
+      minutes={nowMinutes}
+      leftCount={todayLeft.length}
+      onOpen={(t) => setEditingId(refOf(t))}
+      onCloseDay={() => setClosingDay(todayKey)}
+    />
+  )
   // A computer shows the week. A phone shows one day, picked from a strip that starts today.
   const stripStart = isPhone
     ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -465,6 +482,7 @@ export default function App() {
           onSpread={() => setSpreadOpen(true)}
           onJournal={() => setJournalDay(isPhone ? selectedDay : todayKey)}
         >
+          {isPhone && selectedDay === todayKey && todayLine}
           {isPhone && heads}
           {isPhone && lane}
         </Tray>
@@ -484,6 +502,7 @@ export default function App() {
                   Today
                 </button>
               )}
+              {weekOffset === 0 && todayLine}
             </header>
           )}
           <div className="grid-scroll" ref={scroller} {...swipeHandlers}>
@@ -601,6 +620,38 @@ export default function App() {
             showDay(next)
           }}
           onClose={() => setJournalDay(null)}
+          done={doneOn(tasks, journalDay)}
+          leftCount={journalDay <= todayKey ? leftovers(tasks, journalDay).length : 0}
+          onCloseDay={() => setClosingDay(journalDay)}
+        />
+      )}
+
+      {closingDay && (
+        <CloseDaySheet
+          day={closingDay}
+          isToday={closingDay === todayKey}
+          left={leftovers(tasks, closingDay)}
+          doneCount={doneOn(tasks, closingDay).length}
+          onDone={(id) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: true } : t)))}
+          onTomorrow={(id) => setTasks((ts) => moveToDay(ts, id, dayKey(addDays(new Date(`${closingDay}T00:00`), 1))))}
+          onLater={(id) => setTasks((ts) => unschedule(ts, id))}
+          onDrop={(id) => {
+            const t = tasks.find((x) => x.id === id)
+            change(
+              tasks.filter((x) => x.id !== id),
+              `Dropped “${t?.title ?? ''}”`,
+            )
+          }}
+          onAllTomorrow={() => {
+            const tomorrow = dayKey(addDays(new Date(`${closingDay}T00:00`), 1))
+            const left = leftovers(tasks, closingDay)
+            change(
+              left.reduce((ts, t) => moveToDay(ts, t.id, tomorrow), tasks),
+              left.length === 1 ? 'Moved 1 task to tomorrow' : `Moved ${left.length} tasks to tomorrow`,
+            )
+            setClosingDay(null)
+          }}
+          onClose={() => setClosingDay(null)}
         />
       )}
 
