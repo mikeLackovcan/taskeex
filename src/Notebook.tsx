@@ -4,6 +4,14 @@ import { TEMPLATES, fromSaved } from './templates'
 import type { SyncState } from './useJournalCloud'
 import {
   DAY_TEMPLATE,
+  allMarkdown,
+  backup,
+  duplicatePage,
+  favourites,
+  mergeJournals,
+  movePage,
+  moveTargets,
+  readBackup,
   backlinks,
   childPages,
   forget,
@@ -45,8 +53,8 @@ const shortDay = (day: string) => {
   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(other ? { year: 'numeric' } : {}) })
 }
 
-function saveFile(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
+function saveFile(name: string, text: string, type = 'text/markdown') {
+  const url = URL.createObjectURL(new Blob([text], { type }))
   const a = document.createElement('a')
   a.href = url
   a.download = name
@@ -83,6 +91,8 @@ export function Notebook(props: Props) {
   const [picking, setPicking] = useState(false)
   const [focusSignal, setFocusSignal] = useState(0)
   const [note, setNote] = useState<string | null>(null)
+  const [moving, setMoving] = useState(false)
+  const [backupOpen, setBackupOpen] = useState(false)
   const titleRef = useRef<HTMLTextAreaElement>(null)
 
   const isDay = isDayKey(openKey)
@@ -227,6 +237,19 @@ export function Notebook(props: Props) {
             <span className="nb-name">Search</span>
             <kbd>Ctrl K</kbd>
           </button>
+          {favourites(journal).length > 0 && (
+            <>
+              <p className="nb-sec">Favourites</p>
+              {favourites(journal).map((k) => (
+                <button key={k} type="button" className={`nb-row nb-tool${openKey === k ? ' on' : ''}`} onClick={() => go(k)}>
+                  <span className="nb-icon" aria-hidden="true">
+                    {journal[k].icon || '📄'}
+                  </span>
+                  <span className="nb-name">{titleOf(journal, k)}</span>
+                </button>
+              ))}
+            </>
+          )}
           <p className="nb-sec">Journal</p>
           <button type="button" className={`nb-row nb-tool${openKey === props.todayKey ? ' on' : ''}`} onClick={() => go(props.todayKey)}>
             <span className="nb-icon" aria-hidden="true">
@@ -266,6 +289,51 @@ export function Notebook(props: Props) {
             <span className="nb-name">Trash</span>
             {bin.length > 0 && <small>{bin.length}</small>}
           </button>
+          <button type="button" className="nb-row nb-tool" aria-expanded={backupOpen} onClick={() => setBackupOpen((o) => !o)}>
+            <span className="nb-icon" aria-hidden="true">
+              💾
+            </span>
+            <span className="nb-name">Back up</span>
+          </button>
+          {backupOpen && (
+            <div className="nb-backup">
+              <button
+                type="button"
+                onClick={() => {
+                  saveFile(`Taskeex notebook ${props.todayKey}.json`, backup(journal), 'application/json')
+                  setNote('Backup saved')
+                }}
+              >
+                Download a backup
+              </button>
+              <label>
+                Restore a backup…
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ''
+                    if (!file) return
+                    const pages = readBackup(await file.text())
+                    if (!pages) return setNote('That file is not a Taskeex backup')
+                    props.setJournal((j) => mergeJournals(j, pages))
+                    setNote(`Restored ${Object.keys(pages).length} pages`)
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  saveFile(`Taskeex notebook ${props.todayKey}.md`, allMarkdown(journal))
+                  setNote('Saved as Markdown')
+                }}
+              >
+                Everything as Markdown
+              </button>
+              <small>Restoring adds what is missing and keeps the newer copy of each page, so nothing is lost.</small>
+            </div>
+          )}
         </aside>
         {side && <div className="nb-scrim" onClick={() => setSide(false)} />}
 
@@ -301,6 +369,18 @@ export function Notebook(props: Props) {
               {openKey === TRASH && <span className="nb-crumb">Trash</span>}
             </nav>
             <SyncDot state={props.sync} />
+            {!isDay && page && openKey !== TRASH && !page.gone && (
+              <button
+                type="button"
+                className={`ghost nb-star${page.fav ? ' on' : ''}`}
+                aria-label={page.fav ? 'Remove from favourites' : 'Add to favourites'}
+                aria-pressed={!!page.fav}
+                title={page.fav ? 'Remove from favourites' : 'Add to favourites'}
+                onClick={() => put(openKey, { fav: !page.fav || undefined })}
+              >
+                {page.fav ? '★' : '☆'}
+              </button>
+            )}
             {openKey !== TRASH && (
               <div className="nb-more-wrap">
                 <button type="button" className="ghost nb-more" aria-label="Page options" aria-expanded={pageMenu} onClick={() => setPageMenu((m) => !m)}>
@@ -333,6 +413,32 @@ export function Notebook(props: Props) {
                       >
                         Use as my day template
                       </button>
+                    )}
+                    {!isDay && (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setPageMenu(false)
+                            setMoving(true)
+                          }}
+                        >
+                          Move to…
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            const r = duplicatePage(journal, openKey)
+                            props.setJournal(() => r.journal)
+                            setNote('Copied')
+                            go(r.key)
+                          }}
+                        >
+                          Duplicate
+                        </button>
+                      </>
                     )}
                     {!isDay && (
                       <button
@@ -523,6 +629,19 @@ export function Notebook(props: Props) {
             </div>
           </div>
         </main>
+        {moving && (
+          <Mover
+            journal={journal}
+            pageKey={openKey}
+            onPick={(parent) => {
+              props.setJournal((j) => movePage(j, openKey, parent))
+              if (parent) setOpen((o) => new Set([...o, ...pathTo(journal, parent)]))
+              setMoving(false)
+              setNote(parent ? `Moved into ${titleOf(journal, parent)}` : 'Moved to the top level')
+            }}
+            onClose={() => setMoving(false)}
+          />
+        )}
         {finding && <Finder journal={journal} onPick={(k) => (setFinding(false), go(k))} onClose={() => setFinding(false)} />}
         {note && (
           <div className="nb-note" role="status">
@@ -663,6 +782,59 @@ function TrashList(props: { journal: Journal; keys: string[]; onRestore: (k: str
           ))}
         </ul>
       )}
+    </div>
+  )
+}
+
+function Mover(props: { journal: Journal; pageKey: string; onPick: (parent: string | undefined) => void; onClose: () => void }) {
+  const [q, setQ] = useState('')
+  const all = moveTargets(props.journal, props.pageKey).filter((k) => titleOf(props.journal, k).toLowerCase().includes(q.trim().toLowerCase()))
+  const here = props.journal[props.pageKey]?.parent
+  return (
+    <div className="nb-finder-backdrop" onClick={props.onClose}>
+      <div className="nb-finder" role="dialog" aria-label="Move page" onClick={(e) => e.stopPropagation()}>
+        <input
+          autoFocus
+          type="search"
+          placeholder="Move into…"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault()
+              props.onClose()
+            }
+          }}
+        />
+        <ul>
+          {here && !q && (
+            <li>
+              <button type="button" onClick={() => props.onPick(undefined)}>
+                <span className="nb-icon" aria-hidden="true">
+                  ⬆️
+                </span>
+                <span className="nb-hit">
+                  <b>Top level</b>
+                  <small>Not inside another page</small>
+                </span>
+              </button>
+            </li>
+          )}
+          {all.map((k) => (
+            <li key={k}>
+              <button type="button" disabled={k === here} onClick={() => props.onPick(k)}>
+                <span className="nb-icon" aria-hidden="true">
+                  {props.journal[k].icon || '📄'}
+                </span>
+                <span className="nb-hit">
+                  <b>{titleOf(props.journal, k)}</b>
+                  {k === here && <small>It is here now</small>}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   )
 }
