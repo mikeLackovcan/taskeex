@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { History } from './history'
+import { newTable } from './table'
+import { TableView } from './TableView'
 import { formatTime, type Task } from './schedule'
 import { plainText } from './inline'
 import { hasInline, isUrl, link, parseInline, wrap, type Seg } from './inline'
@@ -47,10 +49,11 @@ const PLACEHOLDER: Record<BlockType, string> = {
   code: 'Code',
   divider: '',
   page: '',
+  table: '',
 }
 
 /** Kinds of block that hold no text of their own. */
-const SOLID: BlockType[] = ['divider', 'page']
+const SOLID: BlockType[] = ['divider', 'page', 'table']
 
 /** Grow a text box to fit what is written in it. */
 function fit(el: HTMLTextAreaElement | null) {
@@ -315,6 +318,7 @@ export function Editor(props: Props) {
       return
     }
     let next = setType(base, id, type)
+    if (type === 'table') next = next.map((b) => (b.id === id ? { ...b, text: '', table: newTable() } : b))
     if (SOLID.includes(type)) {
       const i = next.findIndex((b) => b.id === id)
       const after = next[i + 1]
@@ -686,6 +690,9 @@ export function Editor(props: Props) {
               </span>
             )}
             {b.type === 'divider' && <hr className="jb-rule" />}
+            {b.type === 'table' && b.table && (
+              <TableView table={b.table} onChange={(t, soft) => save(blocks.map((x) => (x.id === b.id ? { ...x, table: t } : x)), soft)} />
+            )}
             {b.type === 'page' && (
               <button type="button" className={`jb-pagelink${!target || target.trashed || target.gone ? ' missing' : ''}`} onClick={() => b.ref && props.onOpenPage(b.ref)}>
                 <span className="jb-pageicon" aria-hidden="true">

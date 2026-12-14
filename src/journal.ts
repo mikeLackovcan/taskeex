@@ -1,3 +1,5 @@
+import { tableMarkdown, tableText, type Table } from './table'
+
 // The notebook: a page for each day plus free pages, each written as a list of blocks, like Notion.
 
 export type BlockType =
@@ -14,6 +16,7 @@ export type BlockType =
   | 'code'
   | 'divider'
   | 'page'
+  | 'table'
 
 export type Block = {
   id: string
@@ -28,6 +31,8 @@ export type Block = {
   ref?: string
   /** A to-do that is also a task in the planner. */
   task?: string
+  /** A table block's columns and rows. */
+  table?: Table
 }
 
 export type Page = {
@@ -39,6 +44,8 @@ export type Page = {
   parent?: string
   /** When a free page was made; pages are listed in this order. */
   created?: number
+  /** A colour across the top of a free page, from COVERS. */
+  cover?: string
   /** Shown under Favourites in the sidebar. */
   fav?: boolean
   /** When the page was put in the trash. */
@@ -65,6 +72,7 @@ export const BLOCK_TYPES: { type: BlockType; label: string; hint: string }[] = [
   { type: 'callout', label: 'Callout', hint: '!' },
   { type: 'code', label: 'Code', hint: '```' },
   { type: 'divider', label: 'Divider', hint: '---' },
+  { type: 'table', label: 'Table', hint: '' },
   { type: 'page', label: 'Page', hint: '' },
 ]
 
@@ -86,7 +94,7 @@ export const isPageKey = (key: string) => key.startsWith('p-')
 export const DAY_TEMPLATE = 't-day'
 
 /** A page with nothing written on it counts as no page. */
-export const isEmpty = (blocks: Block[]) => blocks.every((b) => !b.text.trim() && b.type !== 'divider' && b.type !== 'page')
+export const isEmpty = (blocks: Block[]) => blocks.every((b) => !b.text.trim() && b.type !== 'divider' && b.type !== 'page' && b.type !== 'table')
 
 /** Typing one of these at the start of a block turns it into that kind of block. */
 const SHORTCUTS: [string, BlockType][] = [
@@ -116,7 +124,7 @@ const indentOf = (b: Block) => b.indent ?? 0
 export function setType(blocks: Block[], id: string, type: BlockType): Block[] {
   return blocks.map((b) => {
     if (b.id !== id) return b
-    const { checked: _c, open: _o, ...rest } = b
+    const { checked: _c, open: _o, table: _t, ...rest } = b
     const out: Block = { ...rest, type }
     if (type === 'todo') out.checked = false
     if (type === 'toggle') out.open = true
@@ -281,6 +289,8 @@ export function joinUp(blocks: Block[], id: string): { blocks: Block[]; focus: s
   if (i === 0) return null
   // Join the nearest block above that holds text; a divider or page link above is simply removed.
   const prev = blocks[i - 1]
+  // A table above is never removed by Backspace; its block menu deletes it.
+  if (prev.type === 'table') return null
   const out = [...blocks]
   if (prev.type === 'divider' || prev.type === 'page') {
     out.splice(i - 1, 1)
@@ -404,7 +414,7 @@ export function search(j: Journal, query: string, limit = 30): Hit[] {
   const hits: (Hit & { score: number })[] = []
   for (const key of keys) {
     const title = titleOf(j, key)
-    const lines = j[key].blocks.map((b) => b.text).filter(Boolean)
+    const lines = j[key].blocks.map((b) => (b.table ? tableText(b.table) : b.text)).filter(Boolean)
     const all = `${title}\n${lines.join('\n')}`.toLowerCase()
     if (!words.every((w) => all.includes(w))) continue
     const inTitle = words.filter((w) => title.toLowerCase().includes(w)).length
@@ -459,6 +469,8 @@ export function toMarkdown(j: Journal, key: string): string {
           return '---'
         case 'page':
           return `📄 ${b.ref ? titleOf(j, b.ref) : b.text}`
+        case 'table':
+          return b.table ? tableMarkdown(b.table) : ''
         default:
           return b.text
       }
