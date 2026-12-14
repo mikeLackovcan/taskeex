@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useCloud, type Cloud } from './useCloud'
+import { updatedLabel, useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd } from './quickadd'
@@ -851,6 +851,7 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
               <span>
                 Signed in
                 <small>{account.email}</small>
+                {cloud.savedAt && <small className="when">{updatedLabel(cloud.savedAt)}</small>}
               </span>
               <span className="state ok">Syncing</span>
             </div>
@@ -862,6 +863,9 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
                     ? 'Paused. Connect again to send your latest changes.'
                     : 'Tasks on a day appear in your "Taskeex" calendar.'}
                 </small>
+                {cloud.calendarAt && cloud.calendar !== 'working' && (
+                  <small className="when">{updatedLabel(cloud.calendarAt)}</small>
+                )}
               </span>
               {cloud.calendar === 'reconnect' ? (
                 <button className="primary small" onClick={cloud.reconnect}>
