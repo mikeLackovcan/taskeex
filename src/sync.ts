@@ -58,7 +58,7 @@ export const calSig = (t: Task) =>
  * writing the same task end up with one event, not two. Google allows only 0-9 and a-v.
  */
 export const eventId = (taskId: string) =>
-  'tx' +
+  'tk' +
   (/^[0-9a-f-]+$/.test(taskId)
     ? taskId.replace(/-/g, '')
     : [...taskId].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join(''))
