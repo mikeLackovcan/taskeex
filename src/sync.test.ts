@@ -37,8 +37,9 @@ it('union adds this device’s tasks to the account’s and keeps the account’
 
 describe('calendar', () => {
   it('eventId uses only characters Google allows and is stable', () => {
-    expect(eventId('3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90')).toBe('tx3f2a9c1e5b7d4e8a9c217d4e5f6a8b90')
-    expect(eventId('welcome')).toMatch(/^tx[0-9a-v]+$/)
+    expect(eventId('3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90')).toBe('tk3f2a9c1e5b7d4e8a9c217d4e5f6a8b90')
+    expect(eventId('welcome')).toMatch(/^[0-9a-v]+$/)
+    expect(eventId('3f2a9c1e-5b7d-4e8a-9c21-7d4e5f6a8b90')).toMatch(/^[0-9a-v]{5,1024}$/)
     expect(eventId('welcome')).toBe(eventId('welcome'))
   })
   it('a timed task becomes an event with a reminder', () => {
