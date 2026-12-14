@@ -29,6 +29,16 @@ function saveSynced(uid: string | null, tasks: Task[] = []) {
   }
 }
 const PUSH_DELAY_MS = 400
+const TIMES_KEY = 'taskeex.synced-at'
+
+function loadTimes(): { savedAt: number | null; calendarAt: number | null } {
+  try {
+    const t = JSON.parse(localStorage.getItem(TIMES_KEY) ?? 'null')
+    return { savedAt: t?.savedAt ?? null, calendarAt: t?.calendarAt ?? null }
+  } catch {
+    return { savedAt: null, calendarAt: null }
+  }
+}
 
 export type CalendarState =
   /** Every task on the calendar has an up-to-date event. */
@@ -45,6 +55,10 @@ export type Cloud = {
   account: Account | null | undefined
   calendar: CalendarState
   error: string | null
+  /** When the account's tasks were last saved or heard from the server, in ms. */
+  savedAt: number | null
+  /** When Google Calendar was last brought up to date, in ms. */
+  calendarAt: number | null
   signIn: () => void
   signOut: () => void
   reconnect: () => void
@@ -59,6 +73,18 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
   const [account, setAccount] = useState<Account | null | undefined>(cloudConfigured ? undefined : null)
   const [calendar, setCalendar] = useState<CalendarState>('ok')
   const [error, setError] = useState<string | null>(null)
+  const [times, setTimes] = useState(loadTimes)
+  const stamp = useCallback((which: 'savedAt' | 'calendarAt') => {
+    setTimes((t) => {
+      const next = { ...t, [which]: Date.now() }
+      try {
+        localStorage.setItem(TIMES_KEY, JSON.stringify(next))
+      } catch {
+        // The time is then shown only until the page is closed.
+      }
+      return next
+    })
+  }, [])
 
   /** The account's tasks as last heard from the server. Null until the first answer. */
   const synced = useRef<Task[] | null>(null)
@@ -94,7 +120,10 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
       again.current = true
       return
     }
-    if (!hasCalendarWork(synced.current, events.current)) return setCalendar('ok')
+    if (!hasCalendarWork(synced.current, events.current)) {
+      stamp('calendarAt')
+      return setCalendar('ok')
+    }
     const token = api.googleToken()
     if (!token) return setCalendar('reconnect')
     busy.current = true
@@ -119,6 +148,7 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
         await api.setEvent(account.uid, t.id, calSig(t)!)
       }
       setCalendar('ok')
+      stamp('calendarAt')
       setError(null)
     } catch (e) {
       if (e instanceof TokenExpired) {
@@ -140,7 +170,7 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
         void reconcile()
       }
     }
-  }, [api, account])
+  }, [api, account, stamp])
 
   // Hear about the account's tasks, from this and every other device.
   useEffect(() => {
@@ -175,6 +205,7 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
           setTasks(next)
         }
         setHeard((n) => n + 1)
+        stamp('savedAt')
         // The device in use writes to Google Calendar first. The others look a little later,
         // and by then usually find nothing left to do.
         window.clearTimeout(calendarTimer.current)
@@ -186,17 +217,21 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
       stop()
       window.clearTimeout(calendarTimer.current)
     }
-  }, [api, account, reconcile, setTasks])
+  }, [api, account, reconcile, setTasks, stamp])
 
   // Save changes made on this device, a moment after the last one.
   useEffect(() => {
     if (!api || !account || synced.current === null || tasks === synced.current) return
     const timer = window.setTimeout(() => {
       const d = diff(synced.current ?? [], tasks)
-      if (d.upserts.length + d.removes.length) api.push(account.uid, d).catch(say)
+      if (d.upserts.length + d.removes.length)
+        api
+          .push(account.uid, d)
+          .then(() => stamp('savedAt'))
+          .catch(say)
     }, PUSH_DELAY_MS)
     return () => window.clearTimeout(timer)
-  }, [api, account, tasks, heard])
+  }, [api, account, tasks, heard, stamp])
 
   const signIn = useCallback(() => {
     api
@@ -220,7 +255,19 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
     api?.signOut().catch(say)
   }, [api])
 
-  return { configured: cloudConfigured, account, calendar, error, signIn, signOut, reconnect }
+  return { configured: cloudConfigured, account, calendar, error, ...times, signIn, signOut, reconnect }
+}
+
+/** "Updated 13:20" today, "Updated yesterday 18:05", or "Updated 12 Dec 09:30". */
+export function updatedLabel(at: number | null, now = Date.now()): string | null {
+  if (!at) return null
+  const d = new Date(at)
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((day(new Date(now)) - day(d)) / 86_400_000)
+  if (days === 0) return `Updated ${time}`
+  if (days === 1) return `Updated yesterday ${time}`
+  return `Updated ${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`
 }
 
 /** Turn Firebase and Google errors into one plain sentence, or null when nothing needs saying. */

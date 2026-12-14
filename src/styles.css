@@ -671,6 +671,11 @@ button {
   font-size: 13px;
 }
 
+.row small.when {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
 .row input[type='time'] {
   min-height: 40px;
   padding: 0 12px;
