@@ -47,6 +47,7 @@ import {
   weekStart,
   type Repeat,
   type Task,
+  usualDuration,
 } from './schedule'
 
 const STORAGE_KEY = 'taskeex.tasks.v1'
@@ -290,11 +291,14 @@ export default function App() {
   }
 
   /** Add a task typed in one line. "Gym tomorrow 6pm 1h" goes straight onto the calendar. */
-  function addTyped(text: string) {
+  function addTyped(text: string): string {
     const q = readQuickAdd(text, now)
-    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? DEFAULT_DURATION, at: Date.now() }
+    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? usualDuration(tasks, q.title) ?? DEFAULT_DURATION, at: Date.now() }
     const withTask = [...tasks, task]
-    if (!q.day) return setTasks(withTask)
+    if (!q.day) {
+      setTasks(withTask)
+      return task.id
+    }
     if (q.start === undefined) {
       change(setDay(withTask, task.id, q.day), `Added to ${weekday(q.day)}, any time`)
     } else {
@@ -303,12 +307,13 @@ export default function App() {
       change(next, `Added to ${weekday(q.day)} at ${formatTime(start)}`)
     }
     showDay(q.day)
+    return task.id
   }
 
   /** Add a task with this name at a time that was tapped on the calendar. */
   function addAt(text: string, day: string, wanted: number) {
     const q = readQuickAdd(text, now)
-    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? DEFAULT_DURATION, at: Date.now() }
+    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? usualDuration(tasks, q.title) ?? DEFAULT_DURATION, at: Date.now() }
     const next = placeAt([...tasks, task], task.id, day, wanted)
     change(next, `Added to ${weekday(day)} at ${formatTime(next.find((t) => t.id === task.id)!.start!)}`)
   }
@@ -628,6 +633,9 @@ export default function App() {
             setJournalDay(next)
             showDay(next)
           }}
+          tasks={tasks}
+          onMakeTask={addTyped}
+          onTaskDone={(id) => setTasks((ts) => ts.map((t) => (t.id === id ? { ...t, done: !t.done } : t)))}
         />
       )}
 

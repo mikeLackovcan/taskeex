@@ -1,12 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { History } from './history'
+import { formatTime, type Task } from './schedule'
+import { plainText } from './inline'
 import { hasInline, isUrl, link, parseInline, wrap, type Seg } from './inline'
 import {
   BLOCK_TYPES,
   MAX_INDENT,
   block,
   duplicate,
+  dateChoices,
+  dayLink,
   family,
   findPages,
   flip,
@@ -83,6 +87,24 @@ function Runs({ segs, journal, onPage }: { segs: Seg[]; journal: Journal; onPage
     <>
       {segs.map((s, n) => {
         const cls = [s.marks.b && 'b', s.marks.i && 'i', s.marks.s && 's', s.marks.code && 'code'].filter(Boolean).join(' ')
+        if (s.href?.startsWith('day:')) {
+          const key = s.href.slice(4)
+          return (
+            <a
+              key={n}
+              data-at={s.at}
+              className={`inpage inday${cls ? ` ${cls}` : ''}`}
+              href={`#${key}`}
+              onClick={(e) => {
+                e.preventDefault()
+                onPage(key)
+              }}
+            >
+              <span aria-hidden="true">📅</span>
+              {s.text}
+            </a>
+          )
+        }
         if (s.href?.startsWith('page:')) {
           const key = s.href.slice(5)
           const p = journal[key]
@@ -131,6 +153,12 @@ type Props = {
   focusSignal?: number
   /** Leave the cursor where it is when the page opens (the title has it). */
   noAutoFocus?: boolean
+  todayKey: string
+  /** The planner's tasks, so a to-do that is also a task shows where it is planned. */
+  tasks?: Task[]
+  /** Make a planner task from a line; returns its id. */
+  onMakeTask?: (text: string) => string
+  onTaskDone?: (id: string) => void
   /** Shown under the writing, above the empty space that adds a line. */
   children?: React.ReactNode
 }
@@ -150,7 +178,7 @@ export function Editor(props: Props) {
   const [blockMenu, setBlockMenu] = useState<string | null>(null)
   const [drag, setDrag] = useState<{ id: string; over?: number } | null>(null)
   /** The [[ picker: which block, where the [[ starts, and what is typed after it. */
-  const [linkMenu, setLinkMenu] = useState<{ id: string; start: number; query: string; lit: number } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ id: string; start: number; query: string; lit: number; kind: 'page' | 'day' } | null>(null)
   const hist = useRef(new History<Block[]>())
 
   useLayoutEffect(() => {
@@ -227,6 +255,8 @@ export function Editor(props: Props) {
 
   const linkChoices = (b: Block) => {
     if (!linkMenu || linkMenu.id !== b.id) return []
+    if (linkMenu.kind === 'day')
+      return dateChoices(linkMenu.query, props.todayKey).map((c) => ({ key: c.key, label: c.name, icon: '📅' }))
     const keys = findPages(props.journal, linkMenu.query)
     const q = linkMenu.query.trim()
     const out: { key?: string; label: string; icon: string }[] = keys.map((k) => ({
@@ -242,14 +272,28 @@ export function Editor(props: Props) {
   const linkTo = (b: Block, choice: { key?: string }) => {
     if (!linkMenu) return
     const q = linkMenu.query.trim()
+    const day = linkMenu.kind === 'day'
     const key = choice.key ?? props.onNewPage(q)
-    const written = choice.key ? pageLink(props.journal, key) : `[${q.replace(/[[\]]/g, '')}](page:${key})`
-    const end = linkMenu.start + 2 + linkMenu.query.length
+    const written = day
+      ? dayLink(key, props.todayKey)
+      : choice.key
+        ? pageLink(props.journal, key)
+        : `[${q.replace(/[[\]]/g, '')}](page:${key})`
+    const end = linkMenu.start + (day ? 1 : 2) + linkMenu.query.length
     const text = b.text.slice(0, linkMenu.start) + written + b.text.slice(end)
     setLinkMenu(null)
     save(setText(blocks, b.id, text))
     const at = linkMenu.start + written.length
     setFocusNext({ id: b.id, caret: at })
+  }
+
+  /** Turn a line into a to-do that is also a task in the planner. "Call the bank tomorrow 3pm" lands on the calendar. */
+  const makeTask = (b: Block) => {
+    if (!props.onMakeTask) return
+    const id = props.onMakeTask(plainText(b.text))
+    const asTodo = b.type === 'todo' ? blocks : setType(blocks, b.id, 'todo')
+    save(asTodo.map((x) => (x.id === b.id ? { ...x, task: id } : x)))
+    setBlockMenu(null)
   }
 
   const menuFor = (b: Block) => {
@@ -298,7 +342,10 @@ export function Editor(props: Props) {
     }
     save(setText(blocks, b.id, value), true)
     const asked = b.type === 'code' ? null : value.slice(0, caret).match(/\[\[([^[\]\n]{0,40})$/)
-    if (asked) setLinkMenu({ id: b.id, start: caret - asked[0].length, query: asked[1], lit: linkMenu?.id === b.id ? Math.min(linkMenu.lit, 6) : 0 })
+    const dated = b.type === 'code' || asked ? null : value.slice(0, caret).match(/(?:^|\s)@(\w{0,10}(?:[ .\-/]\w{0,10}){0,2}\.?)$/)
+    const lit = linkMenu?.id === b.id ? Math.min(linkMenu.lit, 6) : 0
+    if (asked) setLinkMenu({ id: b.id, start: caret - asked[0].length, query: asked[1], lit, kind: 'page' })
+    else if (dated) setLinkMenu({ id: b.id, start: caret - dated[1].length - 1, query: dated[1], lit, kind: 'day' })
     else if (linkMenu?.id === b.id) setLinkMenu(null)
     if (value.startsWith('/') && (b.text === '' || menu?.id === b.id)) setMenu({ id: b.id, lit: 0 })
     else if (menu?.id === b.id) setMenu(null)
@@ -514,13 +561,14 @@ export function Editor(props: Props) {
         const n = b.indent ?? 0
         const formatted = focused !== b.id && b.type !== 'code' && hasInline(b.text)
         const target = b.ref ? props.journal[b.ref] : undefined
+        const task = b.task ? props.tasks?.find((t) => t.id === b.task) : undefined
         return (
           <div
             key={b.id}
             className={[
               'jb',
               `jb-${b.type}`,
-              b.checked && 'checked',
+              (task ? task.done : b.checked) && 'checked',
               focused === b.id && 'focused',
               drag?.id === b.id && 'dragging',
               overIndex === at && 'drop-before',
@@ -571,7 +619,12 @@ export function Editor(props: Props) {
               </span>
             )}
             {b.type === 'todo' && (
-              <input type="checkbox" checked={!!b.checked} aria-label={b.checked ? 'Done' : 'Not done'} onChange={() => save(toggle(blocks, b.id))} />
+              <input
+                type="checkbox"
+                checked={task ? !!task.done : !!b.checked}
+                aria-label={(task ? task.done : b.checked) ? 'Done' : 'Not done'}
+                onChange={() => (task && props.onTaskDone ? props.onTaskDone(task.id) : save(toggle(blocks, b.id)))}
+              />
             )}
             {b.type === 'toggle' && (
               <button type="button" className={`jb-arrow${b.open ? ' open' : ''}`} aria-label={b.open ? 'Fold' : 'Unfold'} aria-expanded={!!b.open} onClick={() => save(flip(blocks, b.id))}>
@@ -632,6 +685,16 @@ export function Editor(props: Props) {
                 />
               </div>
             )}
+            {task && (
+              <span className="jb-task" title="Also a task in your planner">
+                📅 {task.day ? `${new Date(`${task.day}T00:00`).toLocaleDateString(undefined, { weekday: 'short' })}${task.start !== undefined ? ` ${formatTime(task.start)}` : ''}` : 'In bubbles'}
+              </span>
+            )}
+            {!task && b.type === 'todo' && !b.checked && b.text.trim() && props.onMakeTask && (
+              <button type="button" className="jb-plan" title="Add to your planner as a task" onClick={() => makeTask(b)}>
+                + Plan
+              </button>
+            )}
             {choices.length > 0 && (
               <ul className="slash-menu" role="listbox" aria-label="Turn into">
                 {choices.map((c, k) => (
@@ -653,8 +716,8 @@ export function Editor(props: Props) {
               </ul>
             )}
             {linkChoices(b).length > 0 && (
-              <ul className="slash-menu link-menu" role="listbox" aria-label="Link to a page">
-                <li className="lm-label">Link to a page</li>
+              <ul className="slash-menu link-menu" role="listbox" aria-label={linkMenu?.kind === 'day' ? 'Link to a day' : 'Link to a page'}>
+                <li className="lm-label">{linkMenu?.kind === 'day' ? 'Link to a day' : 'Link to a page'}</li>
                 {linkChoices(b).map((c, k) => (
                   <li key={c.key ?? 'new'}>
                     <button
@@ -692,6 +755,11 @@ export function Editor(props: Props) {
                     </button>
                   ))}
                 </div>
+                {!task && props.onMakeTask && b.text.trim() && !SOLID.includes(b.type) && b.type !== 'code' && (
+                  <button type="button" role="menuitem" onClick={() => makeTask(b)}>
+                    Add to planner <kbd>📅</kbd>
+                  </button>
+                )}
                 <button type="button" role="menuitem" onClick={() => (save(nudge(blocks, b.id, -1)), setBlockMenu(null))}>
                   Move up <kbd>Ctrl ⇧ ↑</kbd>
                 </button>

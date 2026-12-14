@@ -6,7 +6,7 @@ export type Marks = { b?: boolean; i?: boolean; s?: boolean; code?: boolean }
 export type Seg = { text: string; at: number; marks: Marks; href?: string }
 
 const RULE =
-  /\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(((?:https?:\/\/|page:)[^\s)]+)\)|(https?:\/\/[^\s<]*[^\s<.,;:!?)\]'"])|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?!\*)|(?<!\w)_(?![\s_])(.+?)(?<![\s_])_(?!\w)/g
+  /\*\*(.+?)\*\*|~~(.+?)~~|`([^`]+)`|\[([^\]]+)\]\(((?:https?:\/\/|page:|day:)[^\s)]+)\)|(https?:\/\/[^\s<]*[^\s<.,;:!?)\]'"])|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?!\*)|(?<!\w)_(?![\s_])(.+?)(?<![\s_])_(?!\w)/g
 
 /** Whether the line has anything that shows differently from how it is written. */
 export const hasInline = (text: string) => {

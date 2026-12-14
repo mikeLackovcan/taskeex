@@ -2378,6 +2378,51 @@ button.nb-crumb:hover {
   text-decoration: line-through;
 }
 
+.jb-task,
+.jb-plan {
+  flex: none;
+  align-self: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.jb-task {
+  background: var(--b2);
+  color: var(--bubble-ink);
+}
+
+.jb-plan {
+  color: var(--accent);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.jb:hover .jb-plan,
+.jb.focused .jb-plan,
+.jb-plan:focus-visible {
+  opacity: 1;
+}
+
+.jb-plan:hover {
+  background: var(--accent-soft);
+}
+
+@media (hover: none) {
+  .jb-plan {
+    display: none;
+  }
+
+  .jb.focused .jb-plan {
+    display: block;
+  }
+}
+
+.jb-view a.inday {
+  background: var(--line-soft);
+}
+
 .link-menu .lm-label {
   margin: 4px 10px 4px;
   color: var(--muted);
