@@ -5,3 +5,4 @@ dist
 
 # Firebase emulator logs
 *-debug.log
+*.tsbuildinfo

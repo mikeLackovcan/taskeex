@@ -2244,6 +2244,158 @@ button.nb-crumb:hover {
   }
 }
 
+/* ---------- notebook: saving, templates, looking back, links ---------- */
+
+.nb-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.nb-sync i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.nb-sync.synced i {
+  background: #22a06b;
+}
+
+.nb-sync.saving i {
+  background: var(--accent);
+  animation: blink 1s infinite alternate;
+}
+
+.nb-sync.waiting i {
+  background: #e2a03f;
+}
+
+@keyframes blink {
+  to {
+    opacity: 0.3;
+  }
+}
+
+.nb-starts,
+.nb-lookback,
+.nb-backlinks {
+  margin-top: 18px;
+}
+
+.nb-starts .nb-sec,
+.nb-lookback .nb-sec,
+.nb-backlinks .nb-sec {
+  padding: 0;
+}
+
+.nb-start-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.nb-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+.nb-start:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nb-lookback {
+  margin: 4px 0 8px;
+}
+
+.nb-memory {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-left: 3px solid var(--b5);
+  border-radius: 0 8px 8px 0;
+  background: var(--line-soft);
+  text-align: left;
+}
+
+.nb-memory + .nb-memory {
+  margin-top: 4px;
+}
+
+.nb-memory small {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nb-memory span {
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nb-backlinks {
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.jb-view a.inpage {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.jb-view a.inpage:hover {
+  background: var(--line);
+}
+
+.jb-view a.inpage.missing {
+  background: none;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.link-menu .lm-label {
+  margin: 4px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lm-icon {
+  width: 22px;
+  text-align: center;
+}
+
+@media (max-width: 760px) {
+  .nb-sync span {
+    display: none;
+  }
+}
+
 /* ---------- today line: now / next, how full the day is, close the day ---------- */
 
 .today-line {

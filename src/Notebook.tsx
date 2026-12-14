@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Editor } from './Editor'
+import { TEMPLATES, fromSaved } from './templates'
+import type { SyncState } from './useJournalCloud'
 import {
+  DAY_TEMPLATE,
+  backlinks,
   childPages,
   forget,
   isDayKey,
   isEmpty,
   longDay,
   newPage,
+  onThisDay,
   pathTo,
   restore,
   search,
@@ -19,6 +24,7 @@ import {
   type Page,
 } from './journal'
 import type { Task } from './schedule'
+import { plainText as plainLine } from './inline'
 
 export const TRASH = 'trash'
 
@@ -33,7 +39,11 @@ function dayPrompt(isToday: boolean, now = new Date()) {
   return 'Write, or type / for blocks'
 }
 
-const shortDay = (day: string) => new Date(`${day}T00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const shortDay = (day: string) => {
+  const d = new Date(`${day}T00:00`)
+  const other = d.getFullYear() !== new Date().getFullYear()
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(other ? { year: 'numeric' } : {}) })
+}
 
 function saveFile(name: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
@@ -50,6 +60,7 @@ type Props = {
   journal: Journal
   setJournal: (update: (j: Journal) => Journal) => void
   openKey: string
+  sync: SyncState
   onOpen: (key: string) => void
   onClose: () => void
   todayKey: string
@@ -84,8 +95,8 @@ export function Notebook(props: Props) {
     setPicking(false)
   }
 
-  const addPage = (parent?: string, openIt = true) => {
-    const { key, page: p } = newPage(parent)
+  const addPage = (parent?: string, openIt = true, title = '') => {
+    const { key, page: p } = newPage(parent, title)
     props.setJournal((j) => ({ ...j, [key]: p }))
     if (parent) setOpen((s) => new Set(s).add(parent))
     if (openIt) go(key)
@@ -286,6 +297,7 @@ export function Notebook(props: Props) {
               )}
               {openKey === TRASH && <span className="nb-crumb">Trash</span>}
             </nav>
+            <SyncDot state={props.sync} />
             {openKey !== TRASH && (
               <div className="nb-more-wrap">
                 <button type="button" className="ghost nb-more" aria-label="Page options" aria-expanded={pageMenu} onClick={() => setPageMenu((m) => !m)}>
@@ -306,6 +318,19 @@ export function Notebook(props: Props) {
                     >
                       Download as Markdown
                     </button>
+                    {isDay && page && !isEmpty(page.blocks) && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          put(DAY_TEMPLATE, { blocks: page.blocks.map((b) => ({ ...b, ...(b.type === 'todo' ? { checked: false } : {}) })) })
+                          setPageMenu(false)
+                          setNote('Saved as your day template')
+                        }}
+                      >
+                        Use as my day template
+                      </button>
+                    )}
                     {!isDay && (
                       <button
                         type="button"
@@ -348,6 +373,7 @@ export function Notebook(props: Props) {
                     <small>{openKey === props.todayKey ? 'Today' : 'Journal'}</small>
                     <h1>{longDay(openKey)}</h1>
                   </div>
+                  <Lookback items={onThisDay(journal, openKey)} onOpen={go} />
                   <DayDone day={openKey} done={props.doneOn(openKey)} left={openKey <= props.todayKey ? props.leftCount(openKey) : 0} onCloseDay={() => props.onCloseDay(openKey)} />
                   <Editor
                     pageKey={openKey}
@@ -356,8 +382,17 @@ export function Notebook(props: Props) {
                     prompt={dayPrompt(openKey === props.todayKey)}
                     journal={journal}
                     onOpenPage={go}
-                    onNewPage={() => addPage(undefined, false)}
-                  />
+                    onNewPage={(t) => addPage(undefined, false, t)}
+                  >
+                    {isEmpty(page?.blocks ?? []) && (
+                      <Starts
+                        own={journal[DAY_TEMPLATE]?.blocks.length ? journal[DAY_TEMPLATE].blocks : undefined}
+                        day
+                        onPick={(blocks) => put(openKey, { blocks })}
+                      />
+                    )}
+                    <Backlinks journal={journal} keys={backlinks(journal, openKey)} onOpen={go} />
+                  </Editor>
                 </>
               ) : page && !page.gone ? (
                 <>
@@ -438,10 +473,19 @@ export function Notebook(props: Props) {
                     prompt="Write, or type / for headings, lists, toggles and more"
                     journal={journal}
                     onOpenPage={go}
-                    onNewPage={() => addPage(openKey, false)}
+                    onNewPage={(t) => addPage(openKey, false, t)}
                     focusSignal={focusSignal}
                     noAutoFocus={!page.title}
-                  />
+                  >
+                    {isEmpty(page.blocks) && (
+                      <Starts
+                        onPick={(blocks, t) =>
+                          put(openKey, { blocks, ...(t && !page.icon ? { icon: t.icon } : {}), ...(t && !page.title ? { title: t.name } : {}) })
+                        }
+                      />
+                    )}
+                    <Backlinks journal={journal} keys={backlinks(journal, openKey)} onOpen={go} />
+                  </Editor>
                   {childPages(journal, openKey).filter((k) => !page.blocks.some((b) => b.ref === k)).length > 0 && (
                     <div className="nb-children">
                       {childPages(journal, openKey)
@@ -475,6 +519,86 @@ export function Notebook(props: Props) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+function SyncDot({ state }: { state: SyncState }) {
+  const [online, setOnline] = useState(() => navigator.onLine)
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine)
+    window.addEventListener('online', on)
+    window.addEventListener('offline', on)
+    return () => {
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', on)
+    }
+  }, [])
+  const s = !online && state !== 'local' ? 'waiting' : state
+  const label = {
+    local: 'Saved on this device',
+    saving: 'Saving…',
+    synced: 'Saved and synced',
+    waiting: 'Saved here, will sync when online',
+  }[s]
+  return (
+    <span className={`nb-sync ${s}`} title={label} role="status">
+      <i aria-hidden="true" />
+      <span>{s === 'synced' ? 'Synced' : s === 'saving' ? 'Saving' : s === 'waiting' ? 'Offline' : 'On this device'}</span>
+    </span>
+  )
+}
+
+/** Ready-made starts for an empty page. */
+function Starts(props: { day?: boolean; own?: Block[]; onPick: (blocks: Block[], t?: (typeof TEMPLATES)[number]) => void }) {
+  const list = TEMPLATES.filter((t) => !props.day || t.forDay)
+  return (
+    <div className="nb-starts">
+      <p className="nb-sec">Start with</p>
+      <div className="nb-start-row">
+        {props.own && (
+          <button type="button" className="nb-start" onClick={() => props.onPick(fromSaved(props.own!))}>
+            <span aria-hidden="true">⭐</span> My template
+          </button>
+        )}
+        {list.map((t) => (
+          <button key={t.id} type="button" className="nb-start" onClick={() => props.onPick(t.blocks(), t)}>
+            <span aria-hidden="true">{t.icon}</span> {t.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Lookback(props: { items: { key: string; label: string; line: string }[]; onOpen: (key: string) => void }) {
+  if (!props.items.length) return null
+  return (
+    <div className="nb-lookback">
+      <p className="nb-sec">On this day</p>
+      {props.items.map((it) => (
+        <button key={it.key} type="button" className="nb-memory" onClick={() => props.onOpen(it.key)}>
+          <small>{it.label}</small>
+          <span>{plainLine(it.line)}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Backlinks(props: { journal: Journal; keys: string[]; onOpen: (key: string) => void }) {
+  if (!props.keys.length) return null
+  return (
+    <div className="nb-backlinks">
+      <p className="nb-sec">Linked from</p>
+      {props.keys.map((k) => (
+        <button key={k} type="button" className="jb-pagelink" onClick={() => props.onOpen(k)}>
+          <span className="jb-pageicon" aria-hidden="true">
+            {isDayKey(k) ? '🗓️' : props.journal[k].icon || '📄'}
+          </span>
+          <span>{titleOf(props.journal, k)}</span>
+        </button>
+      ))}
     </div>
   )
 }

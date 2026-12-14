@@ -198,7 +198,7 @@ export default function App() {
   const [journalDay, setJournalDay] = useState<string | null>(null)
   /** The day being closed: what to do with the tasks that did not happen. */
   const [closingDay, setClosingDay] = useState<string | null>(null)
-  useJournalCloud(cloud.account, journal, setJournal)
+  const journalSync = useJournalCloud(cloud.account, journal, setJournal)
   useEffect(() => {
     try {
       localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal))
@@ -613,6 +613,7 @@ export default function App() {
           journal={journal}
           setJournal={setJournal}
           openKey={journalDay}
+          sync={journalSync}
           onOpen={(key) => {
             setJournalDay(key)
             if (isDayKey(key)) showDay(key)

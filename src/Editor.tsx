@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { History } from './history'
 import { hasInline, isUrl, link, parseInline, wrap, type Seg } from './inline'
 import {
   BLOCK_TYPES,
@@ -7,12 +8,14 @@ import {
   block,
   duplicate,
   family,
+  findPages,
   flip,
   indent,
   joinUp,
   moveTo,
   nudge,
   numberOf,
+  pageLink,
   readShortcut,
   remove,
   setText,
@@ -75,11 +78,31 @@ function caretAt(x: number, y: number, fallback: number): number {
   return Number(run.dataset.at) + (node?.nodeType === Node.TEXT_NODE ? offset : 0)
 }
 
-function Runs({ segs }: { segs: Seg[] }) {
+function Runs({ segs, journal, onPage }: { segs: Seg[]; journal: Journal; onPage: (key: string) => void }) {
   return (
     <>
       {segs.map((s, n) => {
         const cls = [s.marks.b && 'b', s.marks.i && 'i', s.marks.s && 's', s.marks.code && 'code'].filter(Boolean).join(' ')
+        if (s.href?.startsWith('page:')) {
+          const key = s.href.slice(5)
+          const p = journal[key]
+          const gone = !p || p.gone || !!p.trashed
+          return (
+            <a
+              key={n}
+              data-at={s.at}
+              className={`inpage${gone ? ' missing' : ''}${cls ? ` ${cls}` : ''}`}
+              href={`#${key}`}
+              onClick={(e) => {
+                e.preventDefault()
+                if (!gone) onPage(key)
+              }}
+            >
+              <span aria-hidden="true">{p?.icon || '📄'}</span>
+              {gone ? s.text : titleOf(journal, key)}
+            </a>
+          )
+        }
         return s.href ? (
           <a key={n} data-at={s.at} className={cls} href={s.href} target="_blank" rel="noreferrer noopener">
             {s.text}
@@ -103,11 +126,13 @@ type Props = {
   journal: Journal
   onOpenPage: (key: string) => void
   /** Make a page inside this one and return its key. */
-  onNewPage: () => string
+  onNewPage: (title?: string) => string
   /** Changes whenever the first line should take the cursor. */
   focusSignal?: number
   /** Leave the cursor where it is when the page opens (the title has it). */
   noAutoFocus?: boolean
+  /** Shown under the writing, above the empty space that adds a line. */
+  children?: React.ReactNode
 }
 
 /** A page written in blocks, like a Notion page. */
@@ -124,6 +149,9 @@ export function Editor(props: Props) {
   /** The menu opened from a block's handle. */
   const [blockMenu, setBlockMenu] = useState<string | null>(null)
   const [drag, setDrag] = useState<{ id: string; over?: number } | null>(null)
+  /** The [[ picker: which block, where the [[ starts, and what is typed after it. */
+  const [linkMenu, setLinkMenu] = useState<{ id: string; start: number; query: string; lit: number } | null>(null)
+  const hist = useRef(new History<Block[]>())
 
   useLayoutEffect(() => {
     boxes.current.forEach(fit)
@@ -147,6 +175,8 @@ export function Editor(props: Props) {
     }
     setMenu(null)
     setBlockMenu(null)
+    setLinkMenu(null)
+    hist.current.clear()
     // only when the page changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.pageKey])
@@ -163,7 +193,64 @@ export function Editor(props: Props) {
     return () => window.removeEventListener('pointerdown', close)
   }, [blockMenu])
 
-  const save = (next: Block[]) => props.onChange(next)
+  /** Save a change. Typing (`soft`) is grouped into undo steps; anything else is a step of its own. */
+  const save = (next: Block[], soft = false) => {
+    hist.current.record(props.blocks, !soft)
+    props.onChange(next)
+  }
+
+  const travel = (back: boolean) => {
+    const to = back ? hist.current.undo(props.blocks) : hist.current.redo(props.blocks)
+    if (!to) return
+    props.onChange(to)
+    setMenu(null)
+    setLinkMenu(null)
+    const keep = to.find((b) => b.id === focused) ?? to[to.length - 1]
+    if (keep && !SOLID.includes(keep.type)) setFocusNext({ id: keep.id, caret: keep.text.length })
+  }
+
+  // Undo also works when no line has the cursor, such as just after deleting a block from its menu.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.altKey) return
+      const t = e.target as HTMLElement
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return
+      const k = e.key.toLowerCase()
+      if (k === 'z' || k === 'y') {
+        e.preventDefault()
+        travel(k === 'z' && !e.shiftKey)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const linkChoices = (b: Block) => {
+    if (!linkMenu || linkMenu.id !== b.id) return []
+    const keys = findPages(props.journal, linkMenu.query)
+    const q = linkMenu.query.trim()
+    const out: { key?: string; label: string; icon: string }[] = keys.map((k) => ({
+      key: k,
+      label: titleOf(props.journal, k),
+      icon: props.journal[k].icon || '📄',
+    }))
+    if (q && !keys.some((k) => titleOf(props.journal, k).toLowerCase() === q.toLowerCase())) out.push({ label: `New page “${q}”`, icon: '＋' })
+    return out
+  }
+
+  /** Put a link to a page where the [[ was typed. */
+  const linkTo = (b: Block, choice: { key?: string }) => {
+    if (!linkMenu) return
+    const q = linkMenu.query.trim()
+    const key = choice.key ?? props.onNewPage(q)
+    const written = choice.key ? pageLink(props.journal, key) : `[${q.replace(/[[\]]/g, '')}](page:${key})`
+    const end = linkMenu.start + 2 + linkMenu.query.length
+    const text = b.text.slice(0, linkMenu.start) + written + b.text.slice(end)
+    setLinkMenu(null)
+    save(setText(blocks, b.id, text))
+    const at = linkMenu.start + written.length
+    setFocusNext({ id: b.id, caret: at })
+  }
 
   const menuFor = (b: Block) => {
     if (!menu || menu.id !== b.id || !b.text.startsWith('/')) return []
@@ -201,7 +288,7 @@ export function Editor(props: Props) {
 
   const choose = (id: string, type: BlockType) => turnInto(setText(blocks, id, ''), id, type)
 
-  const onInput = (b: Block, value: string) => {
+  const onInput = (b: Block, value: string, caret = value.length) => {
     const short = b.type === 'text' ? readShortcut(value) : null
     if (short) {
       setMenu(null)
@@ -209,7 +296,10 @@ export function Editor(props: Props) {
       save(setText(setType(blocks, b.id, short.type), b.id, short.text))
       return
     }
-    save(setText(blocks, b.id, value))
+    save(setText(blocks, b.id, value), true)
+    const asked = b.type === 'code' ? null : value.slice(0, caret).match(/\[\[([^[\]\n]{0,40})$/)
+    if (asked) setLinkMenu({ id: b.id, start: caret - asked[0].length, query: asked[1], lit: linkMenu?.id === b.id ? Math.min(linkMenu.lit, 6) : 0 })
+    else if (linkMenu?.id === b.id) setLinkMenu(null)
     if (value.startsWith('/') && (b.text === '' || menu?.id === b.id)) setMenu({ id: b.id, lit: 0 })
     else if (menu?.id === b.id) setMenu(null)
   }
@@ -224,6 +314,31 @@ export function Editor(props: Props) {
     if (e.nativeEvent.isComposing) return
     const el = e.currentTarget
     const mod = e.metaKey || e.ctrlKey
+    const mod0 = e.metaKey || e.ctrlKey
+    if (mod0 && !e.altKey && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')) {
+      e.preventDefault()
+      travel(e.key.toLowerCase() === 'z' && !e.shiftKey)
+      return
+    }
+    const links = linkChoices(b)
+    if (links.length && linkMenu) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        setLinkMenu({ ...linkMenu, lit: (linkMenu.lit + step + links.length) % links.length })
+        return
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        e.preventDefault()
+        linkTo(b, links[Math.min(linkMenu.lit, links.length - 1)])
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setLinkMenu(null)
+        return
+      }
+    }
     const choices = menuFor(b)
     if (choices.length && menu) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -483,7 +598,7 @@ export function Editor(props: Props) {
               <div className="jb-body">
                 {formatted && (
                   <div className="jb-view" onMouseDown={(e) => startEditing(b, e)}>
-                    <Runs segs={parseInline(b.text)} />
+                    <Runs segs={parseInline(b.text)} journal={props.journal} onPage={props.onOpenPage} />
                   </div>
                 )}
                 <textarea
@@ -504,12 +619,15 @@ export function Editor(props: Props) {
                   }
                   aria-label={PLACEHOLDER[b.type] || 'Line'}
                   onFocus={() => setFocused(b.id)}
-                  onChange={(e) => onInput(b, e.target.value)}
+                  onChange={(e) => onInput(b, e.target.value, e.target.selectionStart)}
                   onKeyDown={(e) => onKeyDown(b, e)}
                   onPaste={(e) => onPaste(b, e)}
                   onBlur={() => {
                     setFocused((f) => (f === b.id ? null : f))
-                    window.setTimeout(() => setMenu((m) => (m?.id === b.id ? null : m)), 150)
+                    window.setTimeout(() => {
+                      setMenu((m) => (m?.id === b.id ? null : m))
+                      setLinkMenu((m) => (m?.id === b.id ? null : m))
+                    }, 150)
                   }}
                 />
               </div>
@@ -529,6 +647,28 @@ export function Editor(props: Props) {
                       <span className={`slash-icon si-${c.type}`} aria-hidden="true" />
                       {c.label}
                       <kbd>{c.hint}</kbd>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {linkChoices(b).length > 0 && (
+              <ul className="slash-menu link-menu" role="listbox" aria-label="Link to a page">
+                <li className="lm-label">Link to a page</li>
+                {linkChoices(b).map((c, k) => (
+                  <li key={c.key ?? 'new'}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={k === linkMenu?.lit}
+                      className={k === linkMenu?.lit ? 'lit' : ''}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => linkTo(b, c)}
+                    >
+                      <span className="lm-icon" aria-hidden="true">
+                        {c.icon}
+                      </span>
+                      {c.label}
                     </button>
                   </li>
                 ))}
@@ -577,6 +717,7 @@ export function Editor(props: Props) {
           </div>
         )
       })}
+      {props.children}
       <button
         type="button"
         className={`journal-tail${overIndex === blocks.length ? ' drop-before' : ''}`}
