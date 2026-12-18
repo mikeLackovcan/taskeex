@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { updatedLabel, useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
-import { readQuickAdd } from './quickadd'
+import { readQuickAdd, type QuickAdd } from './quickadd'
 import { JournalIcon, Notebook } from './Notebook'
 import { CloseDaySheet } from './CloseDaySheet'
 import { TodayLine } from './TodayLine'
@@ -35,7 +35,9 @@ import {
   moveToDay,
   onDay,
   placeAt,
+  PRIORITIES,
   REPEATS,
+  byPriority,
   setRepeat,
   toggleDoneOn,
   resize,
@@ -45,12 +47,18 @@ import {
   setStart,
   unschedule,
   weekStart,
+  type Priority,
   type Repeat,
   type Task,
   usualDuration,
 } from './schedule'
 
 const STORAGE_KEY = 'taskeex.tasks.v1'
+
+/** Ticks a task done (or not) from the round check on its bubble, the way Todoist does. */
+const TickContext = createContext<(ref: string) => void>(() => {})
+
+const PRIORITY_NAMES: Record<Priority, string> = { 1: 'Priority 1', 2: 'Priority 2', 3: 'Priority 3' }
 const TRAY = 'tray'
 /** Drop target id of a day's header: dropping there moves the task to that day and keeps its time. */
 const HEAD = 'head:'
@@ -280,7 +288,7 @@ export default function App() {
   )
   const columns = isPhone ? [selectedDay] : strip
 
-  const loose = tasks.filter((t) => !t.day).sort((a, b) => Number(!!a.done) - Number(!!b.done))
+  const loose = tasks.filter((t) => !t.day).sort((a, b) => Number(!!a.done) - Number(!!b.done) || byPriority(a, b))
   const dragging = findRef(tasks, draggingId)
   const editing = findRef(tasks, editingId)
 
@@ -291,30 +299,66 @@ export default function App() {
   }
 
   /** Add a task typed in one line. "Gym tomorrow 6pm 1h" goes straight onto the calendar. */
-  function addTyped(text: string): string {
-    const q = readQuickAdd(text, now)
-    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? usualDuration(tasks, q.title) ?? DEFAULT_DURATION, at: Date.now() }
-    const withTask = [...tasks, task]
-    if (!q.day) {
-      setTasks(withTask)
+  function addTyped(text: string, ignore: string[] = []): string {
+    const { next, task, message } = withTyped(tasks, readQuickAdd(text, now, ignore))
+    if (!task.day && !message) {
+      setTasks(next)
       return task.id
     }
-    if (q.start === undefined) {
-      change(setDay(withTask, task.id, q.day), `Added to ${weekday(q.day)}, any time`)
-    } else {
-      const next = placeAt(withTask, task.id, q.day, q.start)
-      const start = next.find((t) => t.id === task.id)!.start!
-      change(next, `Added to ${weekday(q.day)} at ${formatTime(start)}`)
-    }
-    showDay(q.day)
+    change(next, message!)
+    if (task.day) showDay(task.day)
     return task.id
+  }
+
+  /** Several lines pasted at once become several tasks, with one undo for all of them. */
+  function addLines(lines: string[]) {
+    let next = tasks
+    let firstDay: string | undefined
+    for (const line of lines) {
+      const added = withTyped(next, readQuickAdd(line, now))
+      next = added.next
+      firstDay = firstDay && added.task.day ? (firstDay < added.task.day ? firstDay : added.task.day) : (firstDay ?? added.task.day)
+    }
+    change(next, `Added ${lines.length} tasks`)
+    if (firstDay) showDay(firstDay)
+  }
+
+  /** A typed task added to `ts`: on its day and time if it named them, or as a bubble. */
+  function withTyped(ts: Task[], q: QuickAdd): { next: Task[]; task: Task; message?: string } {
+    const task = newTask(ts, q)
+    const withTask = [...ts, task]
+    if (!q.day) return { next: withTask, task }
+    let next = q.start === undefined ? setDay(withTask, task.id, q.day) : placeAt(withTask, task.id, q.day, q.start)
+    if (q.repeat) next = setRepeat(next, task.id, q.repeat)
+    const placed = next.find((t) => t.id === task.id)!
+    const when = placed.start === undefined ? ', any time' : ` at ${formatTime(placed.start)}`
+    const message = q.repeat ? `Added, ${repeatPhrase(q.repeat, placed.day!)}${when}` : `Added to ${weekday(placed.day!)}${when}`
+    return { next, task: placed, message }
+  }
+
+  /** A new task from what was typed: its name, length (or the usual one) and priority. */
+  function newTask(ts: Task[], q: QuickAdd): Task {
+    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? usualDuration(ts, q.title) ?? DEFAULT_DURATION, at: Date.now() }
+    if (q.priority) task.priority = q.priority
+    return task
+  }
+
+  /** Tick a task done, or untick it. A repeating task is ticked only on the day it is shown. */
+  function toggleDone(task: Task) {
+    const done = !task.done
+    change(
+      task.repeat && task.day ? toggleDoneOn(tasks, task.id, task.day) : tasks.map((t) => (t.id === task.id ? { ...t, done } : t)),
+      done ? `Done: ${task.title}` : `Not done: ${task.title}`,
+    )
+    if (done) navigator.vibrate?.(12)
   }
 
   /** Add a task with this name at a time that was tapped on the calendar. */
   function addAt(text: string, day: string, wanted: number) {
     const q = readQuickAdd(text, now)
-    const task: Task = { id: crypto.randomUUID(), title: q.title, duration: q.duration ?? usualDuration(tasks, q.title) ?? DEFAULT_DURATION, at: Date.now() }
-    const next = placeAt([...tasks, task], task.id, day, wanted)
+    const task = newTask(tasks, q)
+    let next = placeAt([...tasks, task], task.id, day, wanted)
+    if (q.repeat) next = setRepeat(next, task.id, q.repeat)
     change(next, `Added to ${weekday(day)} at ${formatTime(next.find((t) => t.id === task.id)!.start!)}`)
   }
 
@@ -340,6 +384,19 @@ export default function App() {
         },
       }
     : {}
+
+  // While the undo toast shows, Ctrl+Z (or Cmd+Z) takes the change back too, as in Todoist.
+  useEffect(() => {
+    if (!undo) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'z' || !(e.ctrlKey || e.metaKey) || e.shiftKey || typingIn(e.target)) return
+      e.preventDefault()
+      setTasks(undo.previous)
+      setUndo(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo])
 
   /** Apply a change and offer to undo it for a few seconds. */
   function change(next: Task[], message: string) {
@@ -473,11 +530,18 @@ export default function App() {
       onDragEnd={onDragEnd}
       onDragCancel={endDrag}
     >
+      <TickContext.Provider
+        value={(ref) => {
+          const t = findRef(tasks, ref)
+          if (t) toggleDone(t)
+        }}
+      >
       <div className="app">
         <Tray
           tasks={loose}
           draggingId={draggingId}
           onAdd={addTyped}
+          onAddLines={addLines}
           onOpen={setEditingId}
           hasAny={tasks.length > 0}
           theme={theme}
@@ -552,6 +616,7 @@ export default function App() {
           </div>
         </main>
       </div>
+      </TickContext.Provider>
 
       <DragOverlay dropAnimation={null}>{dragging && <BubbleFace task={dragging} lifted />}</DragOverlay>
 
@@ -578,15 +643,24 @@ export default function App() {
           }
           onRolling={(rolling) => setTasks((ts) => ts.map((t) => (t.id === editing.id ? { ...t, rolling } : t)))}
           onDone={() => {
-            const done = !editing.done
-            change(
-              editing.repeat && editing.day
-                ? toggleDoneOn(tasks, editing.id, editing.day)
-                : tasks.map((t) => (t.id === editing.id ? { ...t, done } : t)),
-              done ? `Done: ${editing.title}` : `Not done: ${editing.title}`,
-            )
+            toggleDone(editing)
             setEditingId(null)
           }}
+          today={todayKey}
+          onMoveTo={(day) => {
+            change(moveToDay(tasks, editing.id, day), `Moved to ${weekday(day)}`)
+            showDay(day)
+            setEditingId(null)
+          }}
+          onPriority={(priority) =>
+            setTasks((ts) =>
+              ts.map((t) => {
+                if (t.id !== editing.id) return t
+                const { priority: _p, ...rest } = t
+                return priority ? { ...rest, priority } : rest
+              }),
+            )
+          }
           onUnschedule={() => {
             change(unschedule(tasks, editing.id), `“${editing.title}” is a bubble again`)
             setEditingId(null)
@@ -702,27 +776,73 @@ export default function App() {
   )
 }
 
-/** Under the task box: where a typed task will go, once a day or time is recognised. */
-function QuickHint({ text }: { text: string }) {
-  const q = text.trim() ? readQuickAdd(text) : null
-  if (!q || (!q.day && !q.duration)) return null
+const markClass = (kind: string, priority?: Priority) => (kind === 'priority' && priority ? `qa-${kind} qa-p${priority}` : `qa-${kind}`)
+
+/** The typed text with the words the box understood marked, drawn behind the input. */
+function Highlighted({ text, marks, priority }: { text: string; marks: QuickAdd['marks'] & object; priority?: Priority }) {
+  const out: React.ReactNode[] = []
+  let at = 0
+  for (const m of marks) {
+    if (m.from < at) continue
+    out.push(text.slice(at, m.from), <mark key={m.from} className={markClass(m.kind, priority)}>{text.slice(m.from, m.to)}</mark>)
+    at = m.to
+  }
+  out.push(text.slice(at))
+  // a trailing space keeps the mirror as wide as the input's text
+  return <>{out}&nbsp;</>
+}
+
+/**
+ * Under the task box: where a typed task will go, and each word that was understood.
+ * Tapping a word keeps it as part of the name, so "Write daily report" can stay a name.
+ */
+function QuickHint({ q, onKeep }: { q: QuickAdd; onKeep: (word: string) => void }) {
+  const marks = q.marks ?? []
+  if (!marks.length) return null
+  const day = q.day && new Date(`${q.day}T00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
   const parts = [
-    q.day && new Date(`${q.day}T00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+    q.repeat ? repeatPhrase(q.repeat, q.day!) : day,
     q.start !== undefined ? formatTime(q.start) : q.day && 'any time',
     q.duration && formatDuration(q.duration),
+    q.priority && PRIORITY_NAMES[q.priority],
   ].filter(Boolean)
   return (
-    <p className="quick-hint" aria-live="polite">
-      <b>{q.title}</b> → {parts.join(' · ')}
-    </p>
+    <div className="quick-hint" aria-live="polite">
+      <p>
+        <b>{q.title}</b> → {parts.join(' · ')}
+      </p>
+      <div className="qa-words">
+        {marks.map((m) => (
+          <button
+            key={m.from}
+            type="button"
+            className={`qa-word ${markClass(m.kind, q.priority)}`}
+            onClick={() => onKeep(m.text)}
+            aria-label={`Keep “${m.text}” as part of the name`}
+            title="Keep as part of the name"
+          >
+            {m.text} <span aria-hidden="true">✕</span>
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
+
+const shiftKey = (day: string, n: number) => dayKey(addDays(new Date(`${day}T00:00`), n))
+/** The Monday after `day`. */
+const nextMonday = (day: string) => shiftKey(day, ((8 - new Date(`${day}T00:00`).getDay()) % 7) || 7)
+
+/** Whether a key press lands in a place where the person is typing. */
+const typingIn = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 
 function Tray(props: {
   tasks: Task[]
   draggingId: string | null
   hasAny: boolean
-  onAdd: (title: string) => void
+  onAdd: (title: string, ignore: string[]) => void
+  onAddLines: (lines: string[]) => void
   onOpen: (id: string) => void
   theme: Theme
   onTheme: () => void
@@ -734,6 +854,28 @@ function Tray(props: {
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: TRAY })
   const [text, setText] = useState('')
+  /** Words tapped in the hint to keep as part of the name. */
+  const [ignore, setIgnore] = useState<string[]>([])
+  const input = useRef<HTMLInputElement>(null)
+  const mirror = useRef<HTMLDivElement>(null)
+  const q = text.trim() ? readQuickAdd(text, undefined, ignore) : null
+  const syncScroll = () => {
+    if (mirror.current && input.current) mirror.current.scrollLeft = input.current.scrollLeft
+  }
+  useLayoutEffect(syncScroll)
+
+  // Q opens the task box from anywhere, as in Todoist.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'q' || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return
+      if (document.querySelector('[role="dialog"]')) return
+      e.preventDefault()
+      input.current?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   return (
     <aside ref={setNodeRef} className={`tray${isOver ? ' over' : ''}`}>
       <h1 className="wordmark">
@@ -745,18 +887,43 @@ function Tray(props: {
           e.preventDefault()
           const title = text.trim()
           if (!title) return
-          props.onAdd(title)
+          props.onAdd(title, ignore)
           setText('')
+          setIgnore([])
         }}
       >
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Add a task"
-          aria-label="New task"
-          enterKeyHint="done"
-          autoComplete="off"
-        />
+        <span className="qa">
+          {/* The same text drawn behind the box, so the words it understood can be highlighted as you type. */}
+          <div className="qa-mirror" aria-hidden="true">
+            <div className="qa-clip" ref={mirror}>
+              <Highlighted text={text} marks={q?.marks ?? []} priority={q?.priority} />
+            </div>
+          </div>
+          <input
+            ref={input}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value)
+              if (!e.target.value.trim()) setIgnore([])
+            }}
+            onScroll={syncScroll}
+            onSelect={syncScroll}
+            onPaste={(e) => {
+              const lines = e.clipboardData
+                .getData('text')
+                .split(/\r?\n/)
+                .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ x]?\])\s+/i, '').trim())
+                .filter(Boolean)
+              if (lines.length < 2) return
+              e.preventDefault()
+              props.onAddLines(lines)
+            }}
+            placeholder="Add a task"
+            aria-label="New task"
+            enterKeyHint="done"
+            autoComplete="off"
+          />
+        </span>
         {text.trim() && (
           <button type="submit" className="add" aria-label="Add task">
             +
@@ -776,7 +943,7 @@ function Tray(props: {
         </button>
         {props.cloud.configured && <AccountButton cloud={props.cloud} onClick={props.onAccount} />}
       </form>
-      <QuickHint text={text} />
+      {q && <QuickHint q={q} onKeep={(word) => setIgnore((w) => [...w, word])} />}
       <div className="bubbles">
         {props.tasks.map((t) => (
           <Bubble key={refOf(t)} task={t} hidden={refOf(t) === props.draggingId} onOpen={props.onOpen} />
@@ -1197,6 +1364,7 @@ function Bubble(props: {
   onResize?: (ref: string, minutes: number) => void
 }) {
   const { task } = props
+  const tick = useContext(TickContext)
   const { setNodeRef, attributes, listeners } = useDraggable({ id: refOf(task) })
   const onGrid = task.start !== undefined
   /** The length while the bottom edge is being pulled. */
@@ -1223,7 +1391,7 @@ function Bubble(props: {
       // a long press on Android would otherwise open the browser's menu
       onContextMenu={(e) => e.preventDefault()}
     >
-      <BubbleFace task={shown} />
+      <BubbleFace task={shown} onTick={() => tick(refOf(task))} />
       {onGrid && props.onResize && (
         <span
           className="grip"
@@ -1259,12 +1427,29 @@ function Bubble(props: {
   )
 }
 
-function BubbleFace({ task, lifted }: { task: Task; lifted?: boolean }) {
-  const cls = ['bubble', `c${colour(task.id)}`, lifted && 'lifted', task.done && 'done'].filter(Boolean).join(' ')
+function BubbleFace({ task, lifted, onTick }: { task: Task; lifted?: boolean; onTick?: () => void }) {
+  const cls = ['bubble', `c${colour(task.id)}`, lifted && 'lifted', task.done && 'done', task.priority && `p${task.priority}`]
+    .filter(Boolean)
+    .join(' ')
+  // Keeps a press on the circle from lifting the bubble.
+  const keep = (e: React.SyntheticEvent) => e.stopPropagation()
   return (
     <span className={cls}>
       <span className="title">
-        {task.done && <span aria-label="Done">✓ </span>}
+        <span
+          className="tick"
+          aria-hidden="true"
+          title={task.done ? 'Mark not done' : 'Mark done'}
+          onMouseDown={keep}
+          onTouchStart={keep}
+          onPointerDown={keep}
+          onClick={(e) => {
+            e.stopPropagation()
+            onTick?.()
+          }}
+        />
+        {task.done && <span className="sr-only">Done: </span>}
+        {task.priority && <span className="sr-only">{PRIORITY_NAMES[task.priority]}: </span>}
         {task.title}
         {task.repeat && (
           <span className="repeats" aria-label={`, repeats ${repeatPhrase(task.repeat, task.day ?? '')}`} title="Repeats">
@@ -1296,6 +1481,9 @@ function Editor(props: {
   onNoTime: () => void
   onRolling: (rolling: boolean) => void
   onRepeat: (repeat: Repeat | undefined) => void
+  onPriority: (priority: Priority | undefined) => void
+  onMoveTo: (day: string) => void
+  today: string
   onDone: () => void
   onUnschedule: () => void
   onDelete: () => void
@@ -1350,6 +1538,21 @@ function Editor(props: {
             </span>
           </div>
         )}
+        {!task.repeat && (
+          <div className="chips" role="group" aria-label="Move to">
+            {[
+              ['Today', props.today],
+              ['Tomorrow', shiftKey(props.today, 1)],
+              ['Next week', nextMonday(props.today)],
+            ]
+              .filter(([, d]) => d !== task.day)
+              .map(([label, d]) => (
+                <button key={label} className="chip" onClick={() => props.onMoveTo(d)}>
+                  {label}
+                </button>
+              ))}
+          </div>
+        )}
         <div className="chips" role="group" aria-label="Length">
           {DURATIONS.map((d) => (
             <button key={d} className={d === task.duration ? 'chip on' : 'chip'} onClick={() => props.onDuration(d)}>
@@ -1371,6 +1574,26 @@ function Editor(props: {
             ))}
           </div>
         )}
+        <div className="chips" role="group" aria-label="Priority">
+          {[undefined, ...PRIORITIES].map((p) => (
+            <button
+              key={p ?? 'none'}
+              className={[p === task.priority ? 'chip on' : 'chip', p && `prio p${p}`].filter(Boolean).join(' ')}
+              aria-pressed={p === task.priority}
+              aria-label={p ? PRIORITY_NAMES[p] : 'No priority'}
+              title={p ? PRIORITY_NAMES[p] : 'No priority'}
+              onClick={() => props.onPriority(p)}
+            >
+              {p ? (
+                <>
+                  <i className="flag" aria-hidden="true" />P{p}
+                </>
+              ) : (
+                'No priority'
+              )}
+            </button>
+          ))}
+        </div>
         {!task.repeat && (
           <label className="row">
             <span>
