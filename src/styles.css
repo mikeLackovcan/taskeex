@@ -24,6 +24,10 @@
   --b6: #b8ecee;
   --b7: #dcf0a4;
   --bubble-ink: #14213d;
+  /* priorities, as in Todoist: red, orange, blue */
+  --p1: #d1453b;
+  --p2: #eb8909;
+  --p3: #246fe0;
 
   --display: 'Fredoka', ui-rounded, 'Segoe UI', system-ui, sans-serif;
   --text: 'Figtree', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -59,6 +63,9 @@
     --b6: #176064;
     --b7: #4b5f18;
     --bubble-ink: #f3f6fd;
+    --p1: #ff7a70;
+    --p2: #ffaa47;
+    --p3: #74a9ff;
     color-scheme: dark;
   }
 }
@@ -87,6 +94,9 @@
   --b6: #176064;
   --b7: #4b5f18;
   --bubble-ink: #f3f6fd;
+  --p1: #ff7a70;
+  --p2: #ffaa47;
+  --p3: #74a9ff;
   color-scheme: dark;
 }
 
@@ -3030,4 +3040,223 @@ button.nb-crumb:hover {
 .tbl th:first-child,
 .tbl td:first-child {
   min-width: 200px;
+}
+
+/* ---------- Todoist touches: tick circle, priorities, highlighted quick add ---------- */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The round tick at the start of every task: tap it to mark the task done. */
+.tick {
+  --ring: color-mix(in srgb, currentColor 45%, transparent);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  border: 2px solid var(--ring);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    scale 0.25s cubic-bezier(0.2, 0.8, 0.2, 1.6);
+}
+
+/* a bigger, invisible target for fingers */
+.tick::before {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+
+/* the check mark: faint on hover, full once done; it springs in only when ticked */
+.tick::after {
+  content: '';
+  position: absolute;
+  left: 3.5px;
+  top: 0.5px;
+  width: 4px;
+  height: 7.5px;
+  border: solid var(--panel);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+  scale: 0;
+  transition: scale 0.25s cubic-bezier(0.2, 0.8, 0.2, 1.6);
+}
+
+.tick:hover {
+  background: color-mix(in srgb, var(--ring) 35%, transparent);
+}
+
+.tick:hover::after {
+  border-color: var(--ring);
+  scale: 1;
+}
+
+.tick:active {
+  scale: 0.85;
+}
+
+.p1 .tick {
+  --ring: var(--p1);
+  background: color-mix(in srgb, var(--p1) 14%, transparent);
+}
+.p2 .tick {
+  --ring: var(--p2);
+  background: color-mix(in srgb, var(--p2) 14%, transparent);
+}
+.p3 .tick {
+  --ring: var(--p3);
+  background: color-mix(in srgb, var(--p3) 14%, transparent);
+}
+
+.done .tick {
+  background: var(--ring);
+  border-color: transparent;
+}
+
+.done .tick::after,
+.done .tick:hover::after {
+  border-color: var(--panel);
+  scale: 1;
+}
+
+.bubble.lifted .tick {
+  pointer-events: none;
+}
+
+/* The task box: the typed text is drawn again behind the input, with understood words marked. */
+.qa {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  border-radius: 999px;
+  background: var(--panel);
+}
+
+.qa input {
+  flex: 1;
+  position: relative;
+  line-height: 20px;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+
+.qa input::selection {
+  color: var(--ink);
+}
+
+.qa-mirror {
+  position: absolute;
+  inset: 0;
+  padding: 12px 48px 12px 16px;
+  border: 1.5px solid transparent;
+  white-space: pre;
+  font-size: 16px;
+  line-height: 20px;
+  color: var(--ink);
+  pointer-events: none;
+}
+
+.qa-clip {
+  /* the input's text area: it scrolls in step with the input */
+  overflow: hidden;
+  height: 100%;
+}
+
+.qa-mirror mark {
+  --m: var(--accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--m) 16%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--m) 16%, transparent);
+  color: var(--m);
+}
+
+.qa-mirror mark.qa-p1,
+.qa-word.qa-p1 {
+  --m: var(--p1);
+}
+.qa-mirror mark.qa-p2,
+.qa-word.qa-p2 {
+  --m: var(--p2);
+}
+.qa-mirror mark.qa-p3,
+.qa-word.qa-p3 {
+  --m: var(--p3);
+}
+
+.quick-hint p {
+  margin: 0;
+}
+
+.qa-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.qa-word {
+  --m: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--m) 14%, transparent);
+  color: var(--m);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.qa-word span {
+  opacity: 0.6;
+  font-size: 11px;
+}
+
+.qa-word:hover span {
+  opacity: 1;
+}
+
+/* Priority chips in the task sheet carry a small coloured flag. */
+.chip.prio {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.flag {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--f);
+}
+
+.chip.p1 {
+  --f: var(--p1);
+}
+.chip.p2 {
+  --f: var(--p2);
+}
+.chip.p3 {
+  --f: var(--p3);
+}
+
+.chip.prio.on {
+  border-color: var(--f);
+  background: color-mix(in srgb, var(--f) 16%, transparent);
+  color: var(--ink);
 }

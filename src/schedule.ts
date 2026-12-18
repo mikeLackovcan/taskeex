@@ -16,7 +16,15 @@ export type Task = {
   repeat?: Repeat
   /** Days on which a repeating task was done. */
   doneOn?: string[]
+  /** How much it matters, as in Todoist: 1 is the most important. Missing for an ordinary task. */
+  priority?: Priority
 }
+
+export type Priority = 1 | 2 | 3
+export const PRIORITIES: Priority[] = [1, 2, 3]
+
+/** Most important first; tasks without a priority keep their order after them. */
+export const byPriority = (a: Task, b: Task) => (a.priority ?? 4) - (b.priority ?? 4)
 
 export type Repeat = 'daily' | 'weekdays' | 'weekly'
 export const REPEATS: Repeat[] = ['daily', 'weekdays', 'weekly']
