@@ -13,7 +13,8 @@ import { TEMPLATES } from './templates'
 import { CloseDaySheet } from './CloseDaySheet'
 import { TodayLine } from './TodayLine'
 import { doneOn, leftovers } from './review'
-import { isDayKey, isEmpty, newPage, type Journal } from './journal'
+import { block, isDayKey, isEmpty, newPage, type Journal } from './journal'
+import { mindFromTemplate } from './mindTemplates'
 import { useJournalCloud, type SyncState } from './useJournalCloud'
 import { GoogleG } from './GoogleG'
 import {
@@ -771,6 +772,13 @@ export default function App() {
             const t = TEMPLATES.find((x) => x.id === 'mindmap')!
             const { key, page } = newPage(undefined, t.name)
             setJournal((j) => ({ ...j, [key]: { ...page, icon: t.icon, blocks: t.blocks() } }))
+            setMapsHome(false)
+            setJournalDay(key)
+          }}
+          onTemplate={(t) => {
+            const { key, page } = newPage(undefined, t.name)
+            const blocks = [{ ...block('mindmap'), mind: mindFromTemplate(t) }, block('text')]
+            setJournal((j) => ({ ...j, [key]: { ...page, icon: t.icon, blocks } }))
             setMapsHome(false)
             setJournalDay(key)
           }}

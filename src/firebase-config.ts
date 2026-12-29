@@ -6,10 +6,10 @@
 const SITE = 'taskeex.vercel.app'
 
 /**
- * Turn on once Google Cloud lists https://taskeex.vercel.app/__/auth/handler as an Authorized
- * redirect URI of the web client. Until then Google refuses sign-in through the site itself.
+ * On since 29 Dec 2026, when Google Cloud started listing https://taskeex.vercel.app/__/auth/handler as an Authorized
+ * redirect URI of the web client. Without that address Google refuses sign-in through the site itself.
  */
-export const sameSiteAuth = false
+export const sameSiteAuth = true
 
 export const firebaseConfig = {
   apiKey: 'AIzaSyCKnQovKTwzryfED_0LVcz3q-y587DN6N8',

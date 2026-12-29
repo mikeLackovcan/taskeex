@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { MIND_TEMPLATES, mindFromTemplate } from './mindTemplates'
 import { formatTime, type Task } from './schedule'
 import {
   INK,
@@ -52,7 +53,7 @@ type Props = {
 }
 
 type View = { x: number; y: number; k: number }
-type Pop = 'color' | 'shape' | 'sticker' | null
+type Pop = 'color' | 'shape' | 'sticker' | 'ready' | null
 type Pt = { x: number; y: number }
 /** move: drag ideas and the map. pen: draw. erase: rub out drawings. */
 type Tool = 'move' | 'pen' | 'erase'
@@ -232,7 +233,7 @@ export function MindMapView(props: Props) {
   useEffect(() => {
     if (!pop) return
     const close = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest('.mm-pop, .mm-tool')) setPop(null)
+      if (!(e.target as HTMLElement).closest('.mm-pop, .mm-tool, .mm-ready-btn')) setPop(null)
     }
     window.addEventListener('pointerdown', close)
     return () => window.removeEventListener('pointerdown', close)
@@ -413,7 +414,7 @@ export function MindMapView(props: Props) {
 
   const onCanvasDown = (e: React.PointerEvent) => {
     const t = e.target as HTMLElement
-    if (t.closest('.mm-tools, .mm-corner, .mm-pop, .mm-penbar, .mm-fold')) return
+    if (t.closest('.mm-tools, .mm-corner, .mm-pop, .mm-penbar, .mm-fold, .mm-hint')) return
     const handHeld = tool !== 'move' || e.pointerType === 'pen'
     if (!handHeld && t.closest('[data-mm-id], [data-mm-stroke]')) return
     if (editing && t.closest('.mm-edit')) return
@@ -906,7 +907,10 @@ export function MindMapView(props: Props) {
         </div>
         {empty && !editing && (
           <p className="mm-hint">
-            Tap the main idea to name it, then press <b>＋ Idea</b>, or pick <b>Draw</b> and pull a branch out of it
+            Tap the main idea to name it, then press <b>＋ Idea</b>, or pick <b>Draw</b> and pull a branch out of it.{' '}
+            <button type="button" className="mm-ready-btn" onClick={() => setPop((p) => (p === 'ready' ? null : 'ready'))}>
+              Or start from a ready-made map
+            </button>
           </p>
         )}
       </div>
@@ -950,7 +954,34 @@ export function MindMapView(props: Props) {
         )}
       </div>
 
-      {pop && selected && (
+      {pop === 'ready' && empty && (
+        <div className="mm-pop mm-pop-ready" role="dialog" aria-label="Ready-made maps">
+          {MIND_TEMPLATES.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className="mm-ready"
+              title={t.question}
+              onClick={() => {
+                setPop(null)
+                setSel(null)
+                const made = mindFromTemplate(t)
+                props.onChange({ ...made, look: m.look })
+                const v = fitFor(made)
+                if (v) setView(v)
+              }}
+            >
+              <span aria-hidden="true">{t.icon}</span>
+              <span>
+                <b>{t.name}</b>
+                <small>{t.from}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {pop && pop !== 'ready' && selected && (
         <div className={`mm-pop mm-pop-${pop}`} role="dialog" aria-label={pop === 'color' ? 'Colour' : pop === 'shape' ? 'Shape' : 'Sticker'}>
           {pop === 'color' && (
             <>
