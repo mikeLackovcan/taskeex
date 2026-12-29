@@ -3331,9 +3331,11 @@ button.nb-crumb:hover {
 }
 
 .mm-link {
-  fill: none;
+  /* a branch is a filled shape, thick where it leaves its idea and thin at the tip */
+  fill: color-mix(in srgb, var(--c), var(--ink) 22%);
   stroke: color-mix(in srgb, var(--c), var(--ink) 22%);
-  stroke-linecap: round;
+  stroke-width: 0.8;
+  stroke-linejoin: round;
   opacity: 0.85;
 }
 
@@ -3851,4 +3853,252 @@ button.nb-crumb:hover {
 .mm-pop-sticker,
 .mm-pop-color {
   width: min(360px, calc(100% - 20px));
+}
+
+/* ---------- hand-drawn look and drawing ---------- */
+
+/* Strong branch colours for the hand-drawn look, bright enough on light and dark paper. */
+.mm .c0 {
+  --v: #3b8ee8;
+}
+
+.mm .c1 {
+  --v: #2fb36b;
+}
+
+.mm .c2 {
+  --v: #e9a800;
+}
+
+.mm .c3 {
+  --v: #f07a3a;
+}
+
+.mm .c4 {
+  --v: #e84f8a;
+}
+
+.mm .c5 {
+  --v: #8a63e8;
+}
+
+.mm .c6 {
+  --v: #18aab0;
+}
+
+.mm .c7 {
+  --v: #84b51a;
+}
+
+
+.mm-branch {
+  cursor: grab;
+}
+
+.mm-branch .mm-link,
+.mm-branch .mm-under {
+  transition: opacity 0.15s;
+}
+
+.mm-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  stroke-linecap: round;
+  pointer-events: stroke;
+}
+
+.mm-under {
+  fill: none;
+  stroke: color-mix(in srgb, var(--c), var(--ink) 22%);
+  stroke-linecap: round;
+}
+
+.mm.organic .mm-link,
+.mm.organic .mm-under {
+  fill: var(--v);
+  stroke: var(--v);
+  opacity: 1;
+}
+
+.mm.organic .mm-under {
+  fill: none;
+}
+
+.mm-branch.sel .mm-link,
+.mm-branch.sel .mm-under,
+.mm-branch:hover .mm-link,
+.mm-branch:hover .mm-under {
+  opacity: 0.8;
+}
+
+.mm-node.line {
+  min-height: 0;
+  padding: 2px 8px 6px;
+  border-radius: 8px;
+  background: none;
+  box-shadow: none;
+  color: color-mix(in srgb, var(--v), var(--ink) 42%);
+  font-weight: 700;
+}
+
+.mm-node.line.d1 {
+  padding: 2px 10px 7px;
+  font: 600 19px/1.15 var(--display);
+}
+
+.mm-node.line.d2 {
+  font-size: 15px;
+}
+
+.mm-node.line.d3 {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.mm-node.line:hover {
+  background: color-mix(in srgb, var(--v), transparent 88%);
+  box-shadow: none;
+}
+
+.mm-node.line.sel {
+  background: color-mix(in srgb, var(--v), transparent 82%);
+  outline-offset: 1px;
+}
+
+.mm-node.line .mm-tick {
+  background: var(--v);
+  color: var(--panel);
+}
+
+.mm-node.line .mm-task {
+  background: color-mix(in srgb, var(--c), transparent 55%);
+}
+
+.mm-node.root.organic {
+  flex-direction: column;
+  gap: 2px;
+  min-width: 120px;
+  min-height: 86px;
+  padding: 16px 28px;
+  border-radius: 48% 52% 44% 56% / 58% 46% 54% 42%;
+  justify-content: center;
+}
+
+.mm-node.root.organic .mm-icon {
+  font-size: 34px;
+}
+
+.mm-arrow path {
+  fill: none;
+  stroke: var(--v);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.8;
+}
+
+.mm-arrow path:first-child {
+  stroke-dasharray: 1 6;
+}
+
+.mm-arrow.ink path,
+.mm-stroke.ink {
+  stroke: var(--ink);
+}
+
+.mm-stroke {
+  fill: none;
+  stroke: var(--v);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mm-stroke.grab {
+  pointer-events: stroke;
+  cursor: move;
+}
+
+.mm-ink {
+  z-index: 3;
+}
+
+.rubbed,
+.mm-stroke.rubbed {
+  opacity: 0.15;
+}
+
+.mm.tool-pen .mm-canvas,
+.mm.tool-pen .mm-node,
+.mm.tool-pen .mm-branch {
+  cursor: crosshair;
+}
+
+.mm.tool-erase .mm-canvas,
+.mm.tool-erase .mm-node,
+.mm.tool-erase .mm-branch {
+  cursor: cell;
+}
+
+.mm-penbar {
+  position: absolute;
+  left: 50%;
+  bottom: 76px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 20px);
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mm-penbar .mm-swatch {
+  flex: none;
+  width: 26px;
+  height: 26px;
+}
+
+.mm-penbar .mm-swatch:not(.ink) {
+  background: var(--v);
+  box-shadow: none;
+}
+
+.mm-penbar .mm-swatch.ink {
+  background: var(--ink);
+  box-shadow: none;
+}
+
+.mm-penbar .mm-tool {
+  height: 40px;
+  min-width: 44px;
+}
+
+.mm-penbar .mm-tool.mm-add {
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .mm-penbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .mm-penbar .mm-swatch {
+    width: 26px;
+    height: 26px;
+  }
+
+  .mm-penbar .mm-sep {
+    display: none;
+  }
 }

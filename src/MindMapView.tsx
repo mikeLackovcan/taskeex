@@ -2,9 +2,26 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { formatTime, type Task } from './schedule'
 import {
+  INK,
   SHAPES,
   STICKERS,
   addChild,
+  addLink,
+  addStroke,
+  branchWidths,
+  curvePts,
+  fromFrame,
+  moveLoose,
+  moveStroke,
+  ownerFor,
+  pathLength,
+  removeLink,
+  removeStroke,
+  simplify,
+  smoothD,
+  strokePts,
+  taperD,
+  toFrame,
   addSibling,
   byId,
   colorOf,
@@ -36,6 +53,46 @@ type Props = {
 
 type View = { x: number; y: number; k: number }
 type Pop = 'color' | 'shape' | 'sticker' | null
+type Pt = { x: number; y: number }
+/** move: drag ideas and the map. pen: draw. erase: rub out drawings. */
+type Tool = 'move' | 'pen' | 'erase'
+
+const PEN_W = { thin: 3, thick: 7 }
+
+/** Distance from a point to the nearest part of a line through `pts`. */
+function distTo(p: Pt, pts: Pt[]): number {
+  let best = Infinity
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    const b = pts[Math.min(i + 1, pts.length - 1)]
+    const dx = b.x - a.x
+    const dy = b.y - a.y
+    const l2 = dx * dx + dy * dy
+    const t = l2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+    best = Math.min(best, Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)))
+  }
+  return best
+}
+
+/** The part of a line outside two boxes, so an arrow starts and stops at the edges of its ideas. */
+function trimTo(raw: Pt[], a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): Pt[] {
+  // Cut the line into short steps first, so it stops close to the edge.
+  const pts: Pt[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const p = raw[i]
+    const q = raw[i + 1]
+    pts.push(p)
+    if (!q) break
+    const steps = Math.min(40, Math.floor(Math.hypot(q.x - p.x, q.y - p.y) / 5))
+    for (let k = 1; k < steps; k++) pts.push({ x: p.x + ((q.x - p.x) * k) / steps, y: p.y + ((q.y - p.y) * k) / steps })
+  }
+  const inside = (p: Pt, r: typeof a) => Math.abs(p.x - r.x) < r.w / 2 + 6 && Math.abs(p.y - r.y) < r.h / 2 + 6
+  let i = 0
+  let j = pts.length - 1
+  while (i < j - 1 && inside(pts[i], a)) i++
+  while (j > i + 1 && inside(pts[j], b)) j--
+  return pts.slice(i, j + 1)
+}
 
 const MIN_K = 0.25
 const MAX_K = 2.5
@@ -64,6 +121,17 @@ export function MindMapView(props: Props) {
   /** A new idea being carried from the tools onto the map, in screen coordinates. */
   const [ghost, setGhost] = useState<{ x: number; y: number; over?: string } | null>(null)
   const [pop, setPop] = useState<Pop>(null)
+  const [tool, setTool] = useState<Tool>('move')
+  const [pen, setPen] = useState<{ color: number; w: number }>({ color: INK, w: PEN_W.thin })
+  /** The line being drawn right now, on the canvas. */
+  const [ink, setInk] = useState<Pt[] | null>(null)
+  /** Drawings rubbed out in the gesture going on, taken away for good when it ends. */
+  const [rubbed, setRubbed] = useState<Set<string>>(new Set())
+  const [strokeDrag, setStrokeDrag] = useState<{ id: string; dx: number; dy: number } | null>(null)
+  /** How big each idea really is on screen, in map units, so branches meet the words exactly. */
+  const [sizes, setSizes] = useState<Map<string, { w: number; h: number }>>(new Map())
+  const els = useRef(new Map<string, HTMLElement>())
+  const organic = m.look !== 'bubbles'
   /** The edit already put in, so a late blur does not put it in twice. */
   const closed = useRef<object | null>(null)
   const closeEdit = () => {
@@ -76,6 +144,9 @@ export function MindMapView(props: Props) {
     | { kind: 'pinch'; d: number; mx: number; my: number; v: View }
     | { kind: 'node'; id: string; sx: number; sy: number; moved: boolean; wasSel: boolean; pid: number }
     | { kind: 'ghost'; sx: number; sy: number; moved: boolean }
+    | { kind: 'draw'; pid: number; pts: Pt[]; from?: string }
+    | { kind: 'erase'; pid: number }
+    | { kind: 'stroke'; id: string; pid: number; sx: number; sy: number; moved: boolean }
     | null
   >(null)
   const viewRef = useRef(view)
@@ -101,6 +172,22 @@ export function MindMapView(props: Props) {
     const v = fitFor(props.map)
     if (v) setView(v)
   }
+
+  // Measure the ideas after each change, so the branches and word lines fit them.
+  useLayoutEffect(() => {
+    let changed = false
+    const next = new Map(sizes)
+    for (const [id, el] of els.current) {
+      const w = el.offsetWidth
+      const h = el.offsetHeight
+      const o = next.get(id)
+      if (!o || Math.abs(o.w - w) > 0.5 || Math.abs(o.h - h) > 0.5) {
+        next.set(id, { w, h })
+        changed = true
+      }
+    }
+    if (changed) setSizes(next)
+  })
 
   // Fit when the map opens and when it goes full screen or back.
   useLayoutEffect(() => {
@@ -284,8 +371,9 @@ export function MindMapView(props: Props) {
     const k = e.key
     if (k === 'Escape') {
       // With nothing to put away, Escape is left for the notebook.
-      if (!pop && !sel && !full) return
+      if (!pop && !sel && !full && tool === 'move') return
       if (pop) setPop(null)
+      else if (tool !== 'move') setTool('move')
       else if (sel) setSel(null)
       else setFull(false)
       e.preventDefault()
@@ -320,15 +408,37 @@ export function MindMapView(props: Props) {
     return { x: (cx - rect.left - view.x) / view.k, y: (cy - rect.top - view.y) / view.k }
   }
 
+  /** Whether this press draws: the pen tool is on, or it is a stylus such as an Apple Pencil. */
+  const draws = (e: React.PointerEvent) => tool === 'pen' || (tool === 'move' && e.pointerType === 'pen')
+
   const onCanvasDown = (e: React.PointerEvent) => {
-    if ((e.target as HTMLElement).closest('[data-mm-id], .mm-tools, .mm-corner, .mm-pop')) return
+    const t = e.target as HTMLElement
+    if (t.closest('.mm-tools, .mm-corner, .mm-pop, .mm-penbar, .mm-fold')) return
+    const handHeld = tool !== 'move' || e.pointerType === 'pen'
+    if (!handHeld && t.closest('[data-mm-id], [data-mm-stroke]')) return
+    if (editing && t.closest('.mm-edit')) return
     canvas.current?.setPointerCapture(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (editing) finishEdit()
     setPop(null)
     box.current?.focus({ preventScroll: true })
     const ps = [...pointers.current.values()]
+    if (ps.length === 1 && (draws(e) || tool === 'erase')) {
+      e.preventDefault()
+      const at = toWorld(e.clientX, e.clientY)
+      if (tool === 'erase') {
+        gesture.current = { kind: 'erase', pid: e.pointerId }
+        rubAt(at)
+      } else {
+        gesture.current = { kind: 'draw', pid: e.pointerId, pts: [at], from: ideaAt(e.clientX, e.clientY) }
+        setInk([at])
+      }
+      return
+    }
     if (ps.length >= 2) {
+      // A second finger: stop drawing and pinch instead.
+      setInk(null)
+      setRubbed(new Set())
       const [a, b] = ps
       const rect = canvas.current!.getBoundingClientRect()
       gesture.current = { kind: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2 - rect.left, my: (a.y + b.y) / 2 - rect.top, v: view }
@@ -339,6 +449,15 @@ export function MindMapView(props: Props) {
     if (!pointers.current.has(e.pointerId)) return
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const g = gesture.current
+    if (g?.kind === 'draw' && g.pid === e.pointerId) {
+      const at = toWorld(e.clientX, e.clientY)
+      const last = g.pts[g.pts.length - 1]
+      if (Math.hypot(at.x - last.x, at.y - last.y) * view.k < 2) return
+      g.pts.push(at)
+      setInk([...g.pts])
+      return
+    }
+    if (g?.kind === 'erase' && g.pid === e.pointerId) return rubAt(toWorld(e.clientX, e.clientY))
     if (g?.kind === 'pan') {
       const dx = e.clientX - g.sx
       const dy = e.clientY - g.sy
@@ -360,6 +479,8 @@ export function MindMapView(props: Props) {
     if (!pointers.current.has(e.pointerId)) return
     pointers.current.delete(e.pointerId)
     const g = gesture.current
+    if (g?.kind === 'draw' && g.pid === e.pointerId) finishInk(g, e)
+    if (g?.kind === 'erase' && g.pid === e.pointerId) finishRub()
     if (g?.kind === 'pan' && !g.moved) setSel(null)
     if (pointers.current.size === 1 && g?.kind === 'pinch') {
       const [p] = [...pointers.current.values()]
@@ -370,6 +491,8 @@ export function MindMapView(props: Props) {
   const onNodeDown = (e: React.PointerEvent, n: MNode) => {
     if (editing?.id === n.id) return
     if ((e.target as HTMLElement).closest('button')) return
+    // Drawing and rubbing out start on the canvas, even over an idea.
+    if (tool !== 'move' || e.pointerType === 'pen') return
     e.stopPropagation()
     e.preventDefault()
     ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
@@ -403,12 +526,126 @@ export function MindMapView(props: Props) {
     gesture.current = null
     if (g.moved && drag) {
       if (drag.over && drag.over !== n.parent) props.onChange(reparent(m, n.id, drag.over))
+      else if (!n.parent) props.onChange(moveLoose(moveBy(m, n.id, drag.dx, drag.dy), drag.dx, drag.dy))
       else props.onChange(moveBy(m, n.id, drag.dx, drag.dy))
       setDrag(null)
       return
     }
     setDrag(null)
     if (g.wasSel) startEdit(n.id)
+  }
+
+  // ---------- pen ----------
+
+  const sizeOf = (n: MNode) => sizes.get(n.id) ?? { w: widthOf(n, !n.parent), h: n.parent ? 30 : 58 }
+  /** A word sits on its own line, the end of its branch, as in a hand-drawn mind map. */
+  const isLine = (n: MNode) => organic && !!n.parent && !n.shape
+
+  /** Where a branch reaching this idea ends: the near end of its word line, or its middle. */
+  const nearEnd = (n: MNode, at: Pt, dir: 1 | -1): Pt => {
+    if (!isLine(n)) return at
+    const z = sizeOf(n)
+    return { x: at.x - (dir * z.w) / 2, y: at.y + z.h / 2 }
+  }
+  /** Where a branch leaves an idea: the end of its word line on the side the branch grows, or its middle. */
+  const farEnd = (n: MNode, at: Pt, dir: 1 | -1): Pt => {
+    if (!isLine(n)) return at
+    const z = sizeOf(n)
+    return { x: at.x + (dir * z.w) / 2, y: at.y + z.h / 2 }
+  }
+
+  /** Ends the drawn line: a line from an idea out into space grows a new branch there; from one idea to another, an arrow; anything else stays a drawing. */
+  const finishInk = (g: { pts: Pt[]; from?: string }, e: React.PointerEvent) => {
+    setInk(null)
+    const pts = g.pts
+    const len = pathLength(pts)
+    const base = withEdit()
+    const from = g.from ? byId(base, g.from) : undefined
+    if (len * view.k < 6) {
+      // Just a tap.
+      if (from) {
+        if (sel === from.id) startEdit(from.id)
+        else setSel(from.id)
+      } else setSel(null)
+      return
+    }
+    const to = ideaAt(e.clientX, e.clientY)
+    const end = pts[pts.length - 1]
+    if (from && to && to !== from.id && byId(base, to)) {
+      const tn = byId(base, to)!
+      const color = pen.color >= 0 ? pen.color : colorOf(base, from.id)
+      props.onChange(addLink(base, from.id, to, toFrame(simplify(pts, 1), from, tn), color))
+      return
+    }
+    if (from && !to && len > 36 && Math.hypot(end.x - from.x, end.y - from.y) > 40) {
+      // A new branch, just as it was drawn; the word goes on its end.
+      const dir: 1 | -1 = end.x >= from.x ? 1 : -1
+      const est = { w: 70, h: 28 }
+      const at = organic ? { x: end.x + (dir * est.w) / 2, y: end.y - est.h / 2 } : end
+      const patch: Partial<MNode> = {}
+      if (pen.color >= 0) patch.color = pen.color
+      const made = addChild(base, from.id, at, patch)
+      const a = farEnd(from, from, dir)
+      // Ease the start of the line onto the edge of the idea it grows from.
+      const lineLen = len || 1
+      let run = 0
+      const shift = { x: a.x - pts[0].x, y: a.y - pts[0].y }
+      const eased = pts.map((p, i) => {
+        if (i) run += Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y)
+        const f = Math.max(0, 1 - run / (lineLen * 0.35)) ** 2
+        return { x: p.x + shift.x * f, y: p.y + shift.y * f }
+      })
+      const path = toFrame(simplify(eased, 1), a, end)
+      grow({ map: update(made.map, made.id, { path }), id: made.id })
+      return
+    }
+    const clean = simplify(pts, 0.6)
+    props.onChange(addStroke(base, clean, pen.color, pen.w, ownerFor(base, clean)))
+  }
+
+  /** What the eraser touches at this point: drawings, arrows, and the hand-drawn shape of a branch. */
+  const rubAt = (p: Pt) => {
+    const reach = 10 / view.k
+    const hit = new Set(rubbed)
+    for (const st of m.strokes ?? []) if (!hit.has(st.id) && distTo(p, strokePts(m, st)) < reach + st.w / 2) hit.add(st.id)
+    for (const l of drawnLinks) if (!hit.has(l.id) && distTo(p, l.pts) < reach) hit.add(l.id)
+    for (const b of drawnBranches) if (b.hand && !hit.has(`b:${b.id}`) && distTo(p, b.pts) < reach + 4) hit.add(`b:${b.id}`)
+    if (hit.size !== rubbed.size) setRubbed(hit)
+  }
+  const finishRub = () => {
+    if (!rubbed.size) return
+    let next = m
+    for (const id of rubbed) {
+      if (id.startsWith('b:')) next = update(next, id.slice(2), { path: undefined })
+      else if (next.strokes?.some((s) => s.id === id)) next = removeStroke(next, id)
+      else next = removeLink(next, id)
+    }
+    setRubbed(new Set())
+    props.onChange(next)
+  }
+
+  // A drawing can be picked up and moved; put down near an idea, it belongs to that idea.
+  const onStrokeDown = (e: React.PointerEvent, id: string) => {
+    if (tool !== 'move' || e.pointerType === 'pen') return
+    e.stopPropagation()
+    e.preventDefault()
+    ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
+    gesture.current = { kind: 'stroke', id, pid: e.pointerId, sx: e.clientX, sy: e.clientY, moved: false }
+    setSel(null)
+  }
+  const onStrokeMove = (e: React.PointerEvent) => {
+    const g = gesture.current
+    if (g?.kind !== 'stroke' || g.pid !== e.pointerId) return
+    if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 4) return
+    g.moved = true
+    setStrokeDrag({ id: g.id, dx: (e.clientX - g.sx) / view.k, dy: (e.clientY - g.sy) / view.k })
+  }
+  const onStrokeUp = (e: React.PointerEvent) => {
+    const g = gesture.current
+    if (g?.kind !== 'stroke' || g.pid !== e.pointerId) return
+    gesture.current = null
+    if (g.moved && strokeDrag) props.onChange(moveStroke(m, g.id, strokeDrag.dx, strokeDrag.dy))
+    setStrokeDrag(null)
   }
 
   // The ＋ Idea tool: tap to add, or carry it onto the map.
@@ -446,23 +683,82 @@ export function MindMapView(props: Props) {
   const posOf = (n: MNode) => (drag && drag.set.has(n.id) ? { x: n.x + drag.dx, y: n.y + drag.dy } : { x: n.x, y: n.y })
   const visibleIds = new Set(visibleNodes.map((n) => n.id))
 
-  const links = visibleNodes
+  /** Each branch as it is drawn on the canvas right now. */
+  const drawnBranches = visibleNodes
     .filter((n) => n.parent && visibleIds.has(n.parent))
     .map((n) => {
       const p = byId(m, n.parent!)!
-      const a = posOf(p)
-      const b = posOf(n)
-      const mx = (a.x + b.x) / 2
-      const d = depth(m, n.id)
-      return (
-        <path
-          key={n.id}
-          className={`mm-link c${colorOf(m, n.id)}`}
-          d={`M${a.x},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`}
-          strokeWidth={d === 1 ? 5 : d === 2 ? 3 : 2}
-        />
-      )
+      const pa = posOf(p)
+      const b0 = posOf(n)
+      const dir: 1 | -1 = b0.x >= pa.x ? 1 : -1
+      const a = farEnd(p, pa, dir)
+      const b = nearEnd(n, b0, dir)
+      const pts = n.path ? fromFrame(n.path, a, b) : organic ? curvePts(a, b) : curvePts(pa, b0)
+      const under = isLine(n) ? [b, farEnd(n, b0, dir)] : null
+      return { id: n.id, n, pts, under, hand: !!n.path, d: depth(m, n.id) }
     })
+
+  const drawnLinks = (m.links ?? [])
+    .filter((l) => visibleIds.has(l.from) && visibleIds.has(l.to))
+    .map((l) => {
+      const f = byId(m, l.from)!
+      const t = byId(m, l.to)!
+      const fa = posOf(f)
+      const ta = posOf(t)
+      const pts = trimTo(fromFrame(l.path, fa, ta), { ...fa, ...sizeOf(f) }, { ...ta, ...sizeOf(t) })
+      return { id: l.id, color: l.color, pts }
+    })
+
+  const links = [
+    ...drawnBranches.map(({ id, n, pts, under, d }) => {
+      const [w0, w1] = organic ? branchWidths(d) : [d === 1 ? 7 : d === 2 ? 4 : 2.6, d === 1 ? 3.5 : 2]
+      return (
+        <g
+          key={id}
+          className={`mm-branch c${colorOf(m, id)}${rubbed.has(`b:${id}`) ? ' rubbed' : ''}${sel === id ? ' sel' : ''}`}
+          onPointerDown={(e) => onNodeDown(e, n)}
+          onPointerMove={onNodeMove}
+          onPointerUp={(e) => onNodeUp(e, n)}
+        >
+          <path className="mm-link" d={taperD(pts, w0, w1)} />
+          {under && <path className="mm-under" d={`M${under[0].x},${under[0].y}L${under[1].x},${under[1].y}`} strokeWidth={w1} />}
+          <path className="mm-hit" d={smoothD(pts)} />
+        </g>
+      )
+    }),
+    ...drawnLinks.map((l) => {
+      const n = l.pts.length
+      if (n < 2) return null
+      const tip = l.pts[n - 1]
+      const back = l.pts[Math.max(0, n - 3)]
+      const ang = Math.atan2(tip.y - back.y, tip.x - back.x)
+      const head = (o: number) => `${tip.x - 12 * Math.cos(ang + o)},${tip.y - 12 * Math.sin(ang + o)}`
+      return (
+        <g key={l.id} className={`mm-arrow ${l.color >= 0 ? `c${l.color}` : 'ink'}${rubbed.has(l.id) ? ' rubbed' : ''}`}>
+          <path d={smoothD(l.pts)} />
+          <path d={`M${head(0.45)}L${tip.x},${tip.y}L${head(-0.45)}`} />
+        </g>
+      )
+    }),
+  ]
+
+  const strokes = (m.strokes ?? []).map((st) => {
+    let pts = strokePts(m, st, posOf)
+    if (strokeDrag?.id === st.id) pts = pts.map((p) => ({ x: p.x + strokeDrag.dx, y: p.y + strokeDrag.dy }))
+    else if (!st.on && drag && drag.id === r.id) pts = pts.map((p) => ({ x: p.x + drag.dx, y: p.y + drag.dy }))
+    return (
+      <path
+        key={st.id}
+        data-mm-stroke={st.id}
+        className={`mm-stroke ${st.color >= 0 ? `c${st.color}` : 'ink'}${rubbed.has(st.id) ? ' rubbed' : ''}${tool === 'move' ? ' grab' : ''}`}
+        d={smoothD(pts)}
+        strokeWidth={st.w}
+        onPointerDown={(e) => onStrokeDown(e, st.id)}
+        onPointerMove={onStrokeMove}
+        onPointerUp={onStrokeUp}
+      />
+    )
+  })
 
   const nodes = visibleNodes.map((n) => {
     const isRoot = n.id === r.id
@@ -471,15 +767,22 @@ export function MindMapView(props: Props) {
     const shape: Shape = n.shape ?? 'bubble'
     const childCount = kids(m, n.id).length
     const t = taskOf(n)
-    const side = isRoot ? 1 : sideOf(m, n.id)
+    const line = isLine(n)
+    const side = isRoot ? 1 : line && n.parent ? (p.x >= posOf(byId(m, n.parent) ?? n).x ? 1 : -1) : sideOf(m, n.id)
     const ed = editing?.id === n.id
     const lines = (ed ? editing!.text : n.text).split('\n')
     return (
       <div
         key={n.id}
         data-mm-id={n.id}
+        ref={(el) => {
+          if (el) els.current.set(n.id, el)
+          else els.current.delete(n.id)
+        }}
         className={[
           'mm-node',
+          line && 'line',
+          organic && isRoot && 'organic',
           `c${colorOf(m, n.id)}`,
           `s-${shape}`,
           `d${d}`,
@@ -575,7 +878,7 @@ export function MindMapView(props: Props) {
   const map = (
     <div
       ref={box}
-      className={`mm${full ? ' full' : ''}`}
+      className={`mm${full ? ' full' : ''}${organic ? ' organic' : ''} tool-${tool}`}
       tabIndex={0}
       onKeyDown={onKey}
       aria-label="Mind map. Tab adds an idea, Enter adds one next to it, arrows move between ideas."
@@ -592,12 +895,18 @@ export function MindMapView(props: Props) {
         <div className="mm-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           <svg className="mm-links" width="1" height="1" aria-hidden="true">
             {links}
+            {strokes}
           </svg>
           {nodes}
+          {ink && (
+            <svg className="mm-links mm-ink" width="1" height="1" aria-hidden="true">
+              <path className={`mm-stroke ${pen.color >= 0 ? `c${pen.color}` : 'ink'}`} d={smoothD(ink)} strokeWidth={pen.w} />
+            </svg>
+          )}
         </div>
         {empty && !editing && (
           <p className="mm-hint">
-            Tap the main idea to name it, then press <b>＋ Idea</b> or drag it onto the map
+            Tap the main idea to name it, then press <b>＋ Idea</b>, or pick <b>Draw</b> and pull a branch out of it
           </p>
         )}
       </div>
@@ -708,6 +1017,22 @@ export function MindMapView(props: Props) {
           </svg>
           <span className="mm-label">Next to it</span>
         </button>
+        <button
+          type="button"
+          className={`mm-tool${tool !== 'move' ? ' on' : ''}`}
+          title="Draw by hand: pull a branch out of an idea, join two ideas with an arrow, or doodle anywhere"
+          aria-pressed={tool !== 'move'}
+          onClick={() => {
+            finishEdit()
+            setPop(null)
+            setTool((t) => (t === 'move' ? 'pen' : 'move'))
+          }}
+        >
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path d="M3 15l1-4 8-8 3 3-8 8-4 1zM10.5 4.5l3 3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+          </svg>
+          <span className="mm-label">Draw</span>
+        </button>
         <span className="mm-sep" />
         <button type="button" className={`mm-tool${pop === 'color' ? ' on' : ''}`} title="Colour" disabled={!selected} onClick={() => setPop((p) => (p === 'color' ? null : 'color'))}>
           <span className={`mm-dot c${selected ? colorOf(m, selected.id) : 0}`} aria-hidden="true" />
@@ -748,7 +1073,7 @@ export function MindMapView(props: Props) {
           title="Lay the ideas out neatly"
           disabled={m.nodes.length < 2}
           onClick={() => {
-            const t = tidy(withEdit())
+            const t = tidy(withEdit(), (n) => sizeOf(n).w)
             props.onChange(t)
             if (editing) closeEdit()
             const v = fitFor(t)
@@ -758,7 +1083,65 @@ export function MindMapView(props: Props) {
           <span aria-hidden="true">✨</span>
           <span className="mm-label">Tidy</span>
         </button>
+        <button
+          type="button"
+          className="mm-tool"
+          title={organic ? 'Show ideas as bubbles' : 'Hand-drawn look: curved branches, each word on its line'}
+          onClick={() => props.onChange({ ...withEdit(), look: organic ? 'bubbles' : 'organic' })}
+        >
+          <span aria-hidden="true">{organic ? '🫧' : '🌿'}</span>
+          <span className="mm-label">{organic ? 'Bubbles' : 'Hand-drawn'}</span>
+        </button>
       </div>
+
+      {tool !== 'move' && (
+        <div className="mm-penbar" role="toolbar" aria-label="Pen">
+          <button
+            type="button"
+            className={`mm-swatch ink${tool === 'pen' && pen.color === INK ? ' on' : ''}`}
+            aria-label="Ink"
+            onClick={() => {
+              setTool('pen')
+              setPen((p) => ({ ...p, color: INK }))
+            }}
+          />
+          {[1, 2, 3, 4, 5, 6, 7, 0].map((c) => (
+            <button
+              key={c}
+              type="button"
+              className={`mm-swatch c${c}${tool === 'pen' && pen.color === c ? ' on' : ''}`}
+              aria-label={`Colour ${c + 1}`}
+              onClick={() => {
+                setTool('pen')
+                setPen((p) => ({ ...p, color: c }))
+              }}
+            />
+          ))}
+          <span className="mm-sep" />
+          <button
+            type="button"
+            className={`mm-tool mm-width${pen.w === PEN_W.thick ? ' on' : ''}`}
+            title={pen.w === PEN_W.thick ? 'Thick pen' : 'Thin pen'}
+            onClick={() => {
+              setTool('pen')
+              setPen((p) => ({ ...p, w: p.w === PEN_W.thick ? PEN_W.thin : PEN_W.thick }))
+            }}
+          >
+            <svg width="22" height="18" viewBox="0 0 22 18" aria-hidden="true">
+              <path d="M3 12c4-7 8 3 16-6" fill="none" stroke="currentColor" strokeWidth={pen.w === PEN_W.thick ? 4.5 : 2} strokeLinecap="round" />
+            </svg>
+          </button>
+          <button type="button" className={`mm-tool${tool === 'erase' ? ' on' : ''}`} title="Rub out drawings and arrows" onClick={() => setTool((t) => (t === 'erase' ? 'pen' : 'erase'))}>
+            <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+              <path d="M7 15h8M3.5 10.5l6-6.5 5 5-5.5 6H6.5z" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+            </svg>
+            <span className="mm-label">Eraser</span>
+          </button>
+          <button type="button" className="mm-tool mm-add" onClick={() => setTool('move')}>
+            Done
+          </button>
+        </div>
+      )}
 
       {ghost && (
         <div className={`mm-ghost c${ghost.over ? colorOf(m, ghost.over) : 1}`} style={{ left: ghost.x, top: ghost.y }} aria-hidden="true">
