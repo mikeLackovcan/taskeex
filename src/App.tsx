@@ -1441,11 +1441,15 @@ function PageEdge({ dir, arm }: { dir: number; arm: { dir: number; n: number } |
   const { setNodeRef } = useDroppable({ id: `${PAGE}${dir}` })
   const armed = arm?.dir === dir
   return (
-    <div ref={setNodeRef} className={`page-edge ${dir < 0 ? 'prev' : 'next'}${armed ? ' armed' : ''}`} aria-hidden="true">
+    <div
+      ref={setNodeRef}
+      className={`page-edge ${dir < 0 ? 'prev' : 'next'}${armed ? ' armed' : ''}`}
+      title={dir < 0 ? 'Hold here for last week' : 'Hold here for next week'}
+      aria-hidden="true"
+    >
       <span className="page-ring" key={armed ? arm!.n : 'idle'} style={{ animationDuration: `${PAGE_MS}ms` }}>
         {dir < 0 ? '‹' : '›'}
       </span>
-      <small>{dir < 0 ? 'Last week' : 'Next week'}</small>
     </div>
   )
 }

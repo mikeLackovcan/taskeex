@@ -3872,7 +3872,7 @@ button.nb-crumb:hover {
   width: 52px;
   border-radius: 16px;
   color: var(--accent);
-  background: linear-gradient(to var(--toward), transparent, color-mix(in srgb, var(--accent-soft) 85%, transparent));
+  background: linear-gradient(to var(--toward), color-mix(in srgb, var(--panel) 70%, transparent), var(--accent-soft));
   pointer-events: none;
   animation: edge-in 0.18s ease-out;
 }
@@ -3885,17 +3885,6 @@ button.nb-crumb:hover {
 .page-edge.next {
   --toward: right;
   right: max(16px, env(safe-area-inset-right, 0px));
-}
-
-.page-edge small {
-  font-size: 11px;
-  font-weight: 600;
-  writing-mode: vertical-rl;
-  opacity: 0.8;
-}
-
-.page-edge.prev small {
-  rotate: 180deg;
 }
 
 @property --fill {
@@ -3922,7 +3911,7 @@ button.nb-crumb:hover {
 }
 
 .page-edge.armed {
-  background: linear-gradient(to var(--toward), transparent, var(--accent-soft));
+  background: linear-gradient(to var(--toward), color-mix(in srgb, var(--panel) 80%, transparent), color-mix(in srgb, var(--accent) 22%, var(--accent-soft)));
 }
 
 @keyframes ring-fill {
