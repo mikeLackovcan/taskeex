@@ -1,5 +1,5 @@
 import { nowNext, plannedAhead } from './review'
-import { formatTime, type Task } from './schedule'
+import { formatTime, onDay, type Task } from './schedule'
 
 /** "45 min", "2 h", "2 h 30 min" */
 export function span(minutes: number) {
@@ -23,12 +23,29 @@ export function TodayLine(props: {
   leftCount: number
   onOpen: (task: Task) => void
   onCloseDay: () => void
+  onPlanTomorrow: () => void
 }) {
   const { now, next } = nowNext(props.tasks, props.today, props.minutes)
   const ahead = plannedAhead(props.tasks, props.today, props.minutes)
   const free = Math.max(0, DAY_END - props.minutes)
   const full = ahead > free
   const evening = props.minutes >= EVENING
+
+  // Everything on today is ticked: say so calmly, and offer one next step.
+  const todays = onDay(props.tasks, props.today)
+  if (todays.length > 0 && todays.every((t) => t.done)) {
+    return (
+      <div className="today-line all-clear" role="status">
+        <span className="tl-clear">
+          <i className="tl-check" aria-hidden="true" />
+          <b>All clear.</b> {todays.length === 1 ? 'Today’s one thing is done.' : `All ${todays.length} things done today.`}
+        </span>
+        <button className="tl-close" onClick={props.onPlanTomorrow}>
+          Plan tomorrow
+        </button>
+      </div>
+    )
+  }
 
   const parts: React.ReactNode[] = []
   if (now) {
