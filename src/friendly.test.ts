@@ -7,6 +7,9 @@ describe('friendlyError', () => {
   it('stays quiet when the person closes the Google window', () => {
     expect(friendlyError(err('auth/popup-closed-by-user'))).toBeNull()
   })
+  it('stays quiet when the person comes back from Google without signing in', () => {
+    expect(friendlyError(err('auth/redirect-cancelled-by-user'))).toBeNull()
+  })
   it('explains sign-in that is not switched on', () => {
     expect(friendlyError(err('auth/configuration-not-found'))).toMatch(/not switched on/)
   })

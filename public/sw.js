@@ -16,7 +16,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return
+  const url = new URL(request.url)
+  // Google sign-in pages (served under /__/) must always come fresh from Firebase.
+  if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/__/')) return
   const save = (response) => {
     if (response.ok) {
       const copy = response.clone()

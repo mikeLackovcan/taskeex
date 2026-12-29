@@ -12,7 +12,8 @@ import { CloseDaySheet } from './CloseDaySheet'
 import { TodayLine } from './TodayLine'
 import { doneOn, leftovers } from './review'
 import { isDayKey, isEmpty, newPage, type Journal } from './journal'
-import { useJournalCloud } from './useJournalCloud'
+import { useJournalCloud, type SyncState } from './useJournalCloud'
+import { GoogleG } from './GoogleG'
 import {
   DndContext,
   DragOverlay,
@@ -752,6 +753,7 @@ export default function App() {
           setJournal={setJournal}
           openKey={journalDay}
           sync={journalSync}
+          onSignIn={cloud.configured && cloud.account === null ? () => setAccountOpen(true) : undefined}
           onOpen={(key) => {
             setJournalDay(key)
             if (isDayKey(key)) showDay(key)
@@ -805,7 +807,7 @@ export default function App() {
         />
       )}
 
-      {accountOpen && <AccountSheet cloud={cloud} onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AccountSheet cloud={cloud} notebook={journalSync} onClose={() => setAccountOpen(false)} />}
 
       {spreadOpen && (
         <SpreadSheet
@@ -940,10 +942,17 @@ function Tray(props: {
 
   return (
     <aside ref={setNodeRef} className={`tray${isOver ? ' over' : ''}`}>
-      <h1 className="wordmark">
-        <i aria-hidden="true" />
-        taskeex
-      </h1>
+      <div className="tray-top">
+        <h1 className="wordmark">
+          <i aria-hidden="true" />
+          taskeex
+        </h1>
+        {props.cloud.configured && (
+          <span className="acct-wide">
+            <AccountButton cloud={props.cloud} onClick={props.onAccount} />
+          </span>
+        )}
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -1000,7 +1009,11 @@ function Tray(props: {
         >
           <ThemeIcon theme={props.theme} />
         </button>
-        {props.cloud.configured && <AccountButton cloud={props.cloud} onClick={props.onAccount} />}
+        {props.cloud.configured && (
+          <span className="acct-narrow">
+            <AccountButton cloud={props.cloud} onClick={props.onAccount} />
+          </span>
+        )}
       </form>
       {q && <QuickHint q={q} onKeep={(word) => setIgnore((w) => [...w, word])} />}
       <div className="bubbles">
@@ -1027,23 +1040,26 @@ function Tray(props: {
 const needsAttention = (cloud: Cloud) => !!cloud.account && (cloud.calendar === 'reconnect' || !!cloud.error)
 
 function AccountButton({ cloud, onClick }: { cloud: Cloud; onClick: () => void }) {
-  const label = !cloud.account
-    ? 'Sign in to sync'
-    : needsAttention(cloud)
-      ? 'Account: needs attention'
-      : `Account: ${cloud.account.email}`
+  if (!cloud.account)
+    // Signed out: a button that says what it does, so saving to the account is easy to find.
+    return (
+      <button type="button" className="signin-pill" onClick={onClick} title="Sign in with Google to save and sync">
+        <GoogleG />
+        <span>Sign in</span>
+      </button>
+    )
+  const label = needsAttention(cloud) ? 'Account: needs attention' : `Account: ${cloud.account.email}`
   return (
     <button type="button" className="ghost theme account" onClick={onClick} aria-label={label} title={label}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        <circle cx="12" cy="8.5" r="3.6" />
-        <path d="M4.8 20c.9-3.6 3.8-5.4 7.2-5.4s6.3 1.8 7.2 5.4" />
-      </svg>
-      {cloud.account && <i className={needsAttention(cloud) ? 'dot warn' : 'dot'} aria-hidden="true" />}
+      <span className="avatar" aria-hidden="true">
+        {(cloud.account.email[0] ?? '?').toUpperCase()}
+      </span>
+      <i className={needsAttention(cloud) ? 'dot warn' : 'dot'} aria-hidden="true" />
     </button>
   )
 }
 
-function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void }) {
+function AccountSheet({ cloud, notebook, onClose }: { cloud: Cloud; notebook: SyncState; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -1062,12 +1078,17 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
         {!account ? (
           <>
             <p className="sheet-note">
-              Sign in to see the same tasks on your phone and computer, and to get reminders from Google Calendar.
-              The tasks already here come with you.
+              Sign in with Google to keep your tasks, journal, notebook pages and mind maps in your account, the
+              same on your phone and computer, with reminders from Google Calendar. What is already here comes with
+              you.
+            </p>
+            <p className="sheet-note small">
+              Google may say it hasn't verified Taskeex. That is expected for a new app: tap Advanced, then Go to
+              Taskeex.
             </p>
             <div className="sheet-actions">
-              <button className="primary" onClick={cloud.signIn} disabled={account === undefined}>
-                Sign in with Google
+              <button className="primary google" onClick={cloud.signIn} disabled={account === undefined}>
+                <GoogleG /> Sign in with Google
               </button>
             </div>
           </>
@@ -1080,6 +1101,15 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
                 {cloud.savedAt && <small className="when">{updatedLabel(cloud.savedAt)}</small>}
               </span>
               <span className="state ok">Syncing</span>
+            </div>
+            <div className="row">
+              <span>
+                Journal, notebook and mind maps
+                <small>{NOTEBOOK_STATE[notebook]}</small>
+              </span>
+              <span className={notebook === 'waiting' ? 'state warn' : 'state ok'}>
+                {notebook === 'synced' ? 'Saved' : notebook === 'saving' ? 'Saving' : notebook === 'waiting' ? 'Waiting' : 'This device'}
+              </span>
             </div>
             <div className="row">
               <span>
@@ -1122,6 +1152,13 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
       </div>
     </div>
   )
+}
+
+const NOTEBOOK_STATE: Record<SyncState, string> = {
+  local: 'Kept on this device only.',
+  saving: 'Saving your latest changes to your account.',
+  synced: 'Saved in your account and on every device you sign in on.',
+  waiting: 'Kept on this device. They will be saved to your account when the connection is back.',
 }
 
 const SUGGESTIONS = ['Every other day, 6 to 8 pm', 'One a day, evenings', 'Weekdays, mornings', 'Today']
