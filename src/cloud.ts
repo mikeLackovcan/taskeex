@@ -29,7 +29,7 @@ import {
   writeBatch,
   type Firestore,
 } from 'firebase/firestore'
-import { firebaseConfig, useEmulator } from './firebase-config'
+import { firebaseConfig, sameSiteAuth, useEmulator } from './firebase-config'
 import type { Task } from './schedule'
 import { sortTasks, type Diff, type Events } from './sync'
 import type { Journal, Page } from './journal'
@@ -129,12 +129,14 @@ export async function signIn(email?: string) {
   const provider = new GoogleAuthProvider()
   provider.addScope(CALENDAR_SCOPE)
   provider.setCustomParameters(email ? { login_hint: email } : { prompt: 'select_account' })
-  if (installed() && !useEmulator) return signInWithRedirect(auth, provider)
+  // Coming back from Google works reliably only when the site serves the sign-in pages itself.
+  const redirectWorks = sameSiteAuth && location.hostname === new URL(`https://${firebaseConfig.authDomain}`).hostname
+  if (installed() && redirectWorks && !useEmulator) return signInWithRedirect(auth, provider)
   try {
     keepToken(await signInWithPopup(auth, provider))
   } catch (e) {
     const code = (e as { code?: string }).code
-    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+    if (redirectWorks && (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment'))
       return signInWithRedirect(auth, provider)
     throw e
   }

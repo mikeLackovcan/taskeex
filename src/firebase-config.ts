@@ -5,13 +5,21 @@
 /** The live site, which serves Google's sign-in pages itself. */
 const SITE = 'taskeex.vercel.app'
 
+/**
+ * Turn on once Google Cloud lists https://taskeex.vercel.app/__/auth/handler as an Authorized
+ * redirect URI of the web client. Until then Google refuses sign-in through the site itself.
+ */
+export const sameSiteAuth = false
+
 export const firebaseConfig = {
   apiKey: 'AIzaSyCKnQovKTwzryfED_0LVcz3q-y587DN6N8',
   // On the live site, Google's sign-in pages are served from the site itself (see vercel.json),
   // so phones and browsers that block other sites' storage can still finish signing in.
-  // Google Cloud must list https://taskeex.vercel.app/__/auth/handler as a redirect URI.
+  // Needs sameSiteAuth (above).
   authDomain:
-    typeof location !== 'undefined' && location.hostname === SITE ? SITE : 'taskeex-9dcbe.firebaseapp.com',
+    sameSiteAuth && typeof location !== 'undefined' && location.hostname === SITE
+      ? SITE
+      : 'taskeex-9dcbe.firebaseapp.com',
   projectId: 'taskeex-9dcbe',
   appId: '1:337323767411:web:6cbcbd7f34175f38321c06',
 }
