@@ -5,9 +5,12 @@ import {
   GoogleAuthProvider,
   connectAuthEmulator,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithCredential,
   signInWithPopup,
+  signInWithRedirect,
+  type UserCredential,
   signOut as firebaseSignOut,
 } from 'firebase/auth'
 import {
@@ -50,7 +53,12 @@ export { app }
 let db: Firestore
 try {
   // Keeps a copy on the device, so changes made without a connection are sent later.
-  db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })
+  // Fields left empty deep inside a page (a table with no sort, say) are skipped rather than
+  // making Firestore refuse the whole save.
+  db = initializeFirestore(app, {
+    ignoreUndefinedProperties: true,
+    localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  })
 } catch {
   db = getFirestore(app)
 }
@@ -91,16 +99,45 @@ export function googleToken() {
 
 export const dropGoogleToken = () => saveToken(undefined)
 
+/** Opened from the home screen as an installed app, where Google's sign-in window often cannot report back. */
+const installed = () =>
+  window.matchMedia?.('(display-mode: standalone)').matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true
+
+const keepToken = (result: UserCredential | null) => {
+  if (result) saveToken(GoogleAuthProvider.credentialFromResult(result)?.accessToken)
+}
+
+/**
+ * Finishes a sign-in that left the page for Google and came back. Resolves to null when there
+ * was none; rejects with Google's error when it failed, so the account panel can say why.
+ */
+export const redirectDone: Promise<UserCredential | null> = useEmulator
+  ? Promise.resolve(null)
+  : getRedirectResult(auth).then((r) => {
+      keepToken(r)
+      return r
+    })
+
 /**
  * Sign in with Google and get calendar access. Also used to connect the calendar again
  * after the hour-long access runs out; `email` then skips the account chooser.
+ * In a browser this opens Google's window; in the installed app, or when the window is
+ * blocked, the page itself goes to Google and comes back signed in.
  */
 export async function signIn(email?: string) {
   const provider = new GoogleAuthProvider()
   provider.addScope(CALENDAR_SCOPE)
-  if (email) provider.setCustomParameters({ login_hint: email })
-  const result = await signInWithPopup(auth, provider)
-  saveToken(GoogleAuthProvider.credentialFromResult(result)?.accessToken)
+  provider.setCustomParameters(email ? { login_hint: email } : { prompt: 'select_account' })
+  if (installed() && !useEmulator) return signInWithRedirect(auth, provider)
+  try {
+    keepToken(await signInWithPopup(auth, provider))
+  } catch (e) {
+    const code = (e as { code?: string }).code
+    if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+      return signInWithRedirect(auth, provider)
+    throw e
+  }
 }
 
 export async function signOut() {

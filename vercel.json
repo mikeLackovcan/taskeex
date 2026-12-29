@@ -4,6 +4,10 @@
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/__/auth/:path*", "destination": "https://taskeex-9dcbe.firebaseapp.com/__/auth/:path*" },
+    { "source": "/__/firebase/:path*", "destination": "https://taskeex-9dcbe.firebaseapp.com/__/firebase/:path*" }
+  ],
   "headers": [
     {
       "source": "/sw.js",

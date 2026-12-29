@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Editor } from './Editor'
 import { TEMPLATES, fromSaved } from './templates'
 import type { SyncState } from './useJournalCloud'
+import { GoogleG } from './GoogleG'
 import {
   DAY_TEMPLATE,
   allMarkdown,
@@ -81,6 +82,8 @@ type Props = {
   setJournal: (update: (j: Journal) => Journal) => void
   openKey: string
   sync: SyncState
+  /** Set while signed out: opens the sign-in panel, so pages can be saved to the account. */
+  onSignIn?: () => void
   onOpen: (key: string) => void
   onClose: () => void
   todayKey: string
@@ -394,7 +397,14 @@ export function Notebook(props: Props) {
               )}
               {openKey === TRASH && <span className="nb-crumb">Trash</span>}
             </nav>
-            <SyncDot state={props.sync} />
+            {props.onSignIn ? (
+              <button type="button" className="nb-signin" onClick={props.onSignIn} title="Sign in to save your pages to your account">
+                <GoogleG />
+                <span>Sign in to sync</span>
+              </button>
+            ) : (
+              <SyncDot state={props.sync} />
+            )}
             {!isDay && page && openKey !== TRASH && !page.gone && (
               <button
                 type="button"

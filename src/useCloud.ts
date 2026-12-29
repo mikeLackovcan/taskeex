@@ -104,6 +104,8 @@ export function useCloud(tasks: Task[], setTasks: (tasks: Task[]) => void): Clou
     import('./cloud').then((m) => {
       setApi(m)
       stop = m.onAccount(setAccount)
+      // Coming back from Google's sign-in page: say so if it did not work.
+      m.redirectDone.catch(say)
     })
     return () => stop()
   }, [])
@@ -275,7 +277,8 @@ export function friendlyError(e: unknown): string | null {
   const code = (e as { code?: string } | null)?.code ?? ''
   const msg = e instanceof Error ? e.message : String(e)
   const has = (k: string) => code === k || msg.includes(k)
-  if (has('auth/popup-closed-by-user') || has('auth/cancelled-popup-request')) return null
+  if (has('auth/popup-closed-by-user') || has('auth/cancelled-popup-request') || has('auth/redirect-cancelled-by-user'))
+    return null
   if (has('auth/configuration-not-found') || has('auth/operation-not-allowed'))
     return 'Google sign-in is not switched on for this app yet. Your tasks stay on this device for now.'
   if (has('auth/unauthorized-domain'))
