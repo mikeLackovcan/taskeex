@@ -3,6 +3,8 @@ import { updatedLabel, useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd, type QuickAdd } from './quickadd'
+import { dayLoad, isNotes, splitLine } from './extract'
+import { NotesSheet } from './NotesSheet'
 import { Notebook } from './Notebook'
 import { NavBar } from './NavBar'
 import { MindMapsHome } from './MindMapsHome'
@@ -234,6 +236,8 @@ export default function App() {
   }, [journal])
   const [accountOpen, setAccountOpen] = useState(false)
   const [spreadOpen, setSpreadOpen] = useState(false)
+  /** Notes being turned into tasks: pasted text, or '' when opened from the tray. */
+  const [notesText, setNotesText] = useState<string | null>(null)
   /** An empty time that was tapped, waiting for the new task's name. */
   const [newAt, setNewAt] = useState<{ day: string; start: number } | null>(null)
   /** Which way the phone's day last changed by a swipe, for the slide-in. */
@@ -396,6 +400,12 @@ export default function App() {
     if (done) navigator.vibrate?.(12)
   }
 
+  /** How full a day already is, in a few words: "3 planned · 2 h 30 min". Null for an empty day. */
+  function loadLabel(day: string) {
+    const { count, minutes } = dayLoad(tasks, day)
+    return count ? `${count} planned · ${formatDuration(minutes)}` : null
+  }
+
   /** Add a task with this name at a time that was tapped on the calendar. */
   function addAt(text: string, day: string, wanted: number) {
     const q = readQuickAdd(text, now)
@@ -440,6 +450,24 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [undo])
+
+  // The app icon shows how many tasks are left today, where the device supports badges.
+  const leftToday = onDay(tasks, todayKey).filter((t) => !t.done).length
+  useEffect(() => {
+    const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> }
+    ;(leftToday ? nav.setAppBadge?.(leftToday) : nav.clearAppBadge?.())?.catch(() => {})
+  }, [leftToday])
+
+  // Long-press shortcuts on the app icon open the app at the task box or the journal.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const go = params.get('go')
+    if (!go) return
+    history.replaceState(null, '', location.pathname)
+    if (go === 'journal') goTo('journal')
+    else if (go === 'notes') setNotesText('')
+    else if (go === 'add') window.setTimeout(() => document.querySelector<HTMLInputElement>('input[aria-label="New task"]')?.focus(), 50)
+  }, [])
 
   /** Apply a change and offer to undo it for a few seconds. */
   function change(next: Task[], message: string) {
@@ -511,6 +539,7 @@ export default function App() {
     const next = moveCopy(tasks, id, from ?? day, day, place)
     const placed = next.find((t) => t.id === id)!
     if (placed.day === task.day && placed.start === task.start) return
+    navigator.vibrate?.(6)
     const when = placed.start === undefined ? ', any time' : ` at ${formatTime(placed.start)}`
     change(
       next,
@@ -585,6 +614,8 @@ export default function App() {
           draggingId={draggingId}
           onAdd={addTyped}
           onAddLines={addLines}
+          onNotes={(text) => setNotesText(text)}
+          loadOf={loadLabel}
           onOpen={setEditingId}
           hasAny={tasks.length > 0}
           theme={theme}
@@ -689,6 +720,7 @@ export default function App() {
             setEditingId(null)
           }}
           today={todayKey}
+          loadOf={loadLabel}
           onMoveTo={(day) => {
             change(moveToDay(tasks, editing.id, day), `Moved to ${weekday(day)}`)
             showDay(day)
@@ -817,6 +849,18 @@ export default function App() {
 
       {accountOpen && <AccountSheet cloud={cloud} notebook={journalSync} onClose={() => setAccountOpen(false)} />}
 
+      {notesText !== null && (
+        <NotesSheet
+          text={notesText}
+          now={now}
+          onClose={() => setNotesText(null)}
+          onAdd={(lines) => {
+            addLines(lines)
+            setNotesText(null)
+          }}
+        />
+      )}
+
       {spreadOpen && (
         <SpreadSheet
           tasks={tasks}
@@ -869,9 +913,16 @@ function Highlighted({ text, marks, priority }: { text: string; marks: QuickAdd[
  * Under the task box: where a typed task will go, and each word that was understood.
  * Tapping a word keeps it as part of the name, so "Write daily report" can stay a name.
  */
-function QuickHint({ q, onKeep }: { q: QuickAdd; onKeep: (word: string) => void }) {
+function QuickHint(props: {
+  q: QuickAdd
+  load: string | null
+  split: string[] | null
+  onKeep: (word: string) => void
+  onSplit: (lines: string[]) => void
+}) {
+  const { q, onKeep, split } = props
   const marks = q.marks ?? []
-  if (!marks.length) return null
+  if (!marks.length && !split) return null
   const day = q.day && new Date(`${q.day}T00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
   const parts = [
     q.repeat ? repeatPhrase(q.repeat, q.day!) : day,
@@ -881,10 +932,18 @@ function QuickHint({ q, onKeep }: { q: QuickAdd; onKeep: (word: string) => void 
   ].filter(Boolean)
   return (
     <div className="quick-hint" aria-live="polite">
-      <p>
-        <b>{q.title}</b> → {parts.join(' · ')}
-      </p>
+      {marks.length > 0 && (
+        <p>
+          <b>{q.title}</b> → {parts.join(' · ')}
+          {props.load && <span className="qa-load"> ({props.load} already)</span>}
+        </p>
+      )}
       <div className="qa-words">
+        {split && (
+          <button type="button" className="qa-word qa-split" onClick={() => props.onSplit(split)} title={split.join('\n')}>
+            ✂ Split into {split.length} tasks
+          </button>
+        )}
         {marks.map((m) => (
           <button
             key={m.from}
@@ -916,6 +975,8 @@ function Tray(props: {
   hasAny: boolean
   onAdd: (title: string, ignore: string[]) => void
   onAddLines: (lines: string[]) => void
+  onNotes: (text: string) => void
+  loadOf: (day: string) => string | null
   onOpen: (id: string) => void
   theme: Theme
   onTheme: () => void
@@ -988,14 +1049,11 @@ function Tray(props: {
             onScroll={syncScroll}
             onSelect={syncScroll}
             onPaste={(e) => {
-              const lines = e.clipboardData
-                .getData('text')
-                .split(/\r?\n/)
-                .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)]|\[[ x]?\])\s+/i, '').trim())
-                .filter(Boolean)
-              if (lines.length < 2) return
+              // Several lines or a long passage: show the tasks found in it to check first.
+              const pasted = e.clipboardData.getData('text')
+              if (!isNotes(pasted)) return
               e.preventDefault()
-              props.onAddLines(lines)
+              props.onNotes(pasted)
             }}
             placeholder="Add a task"
             aria-label="New task"
@@ -1023,7 +1081,19 @@ function Tray(props: {
           </span>
         )}
       </form>
-      {q && <QuickHint q={q} onKeep={(word) => setIgnore((w) => [...w, word])} />}
+      {q && (
+        <QuickHint
+          q={q}
+          load={q.day ? props.loadOf(q.day) : null}
+          split={splitLine(text, q)}
+          onKeep={(word) => setIgnore((w) => [...w, word])}
+          onSplit={(lines) => {
+            props.onAddLines(lines)
+            setText('')
+            setIgnore([])
+          }}
+        />
+      )}
       <div className="bubbles">
         {props.tasks.map((t) => (
           <Bubble key={refOf(t)} task={t} hidden={refOf(t) === props.draggingId} onOpen={props.onOpen} />
@@ -1033,6 +1103,9 @@ function Tray(props: {
             <span aria-hidden="true">✦</span> Spread on calendar
           </button>
         )}
+        <button type="button" className="notes-btn" onClick={() => props.onNotes('')}>
+          <span aria-hidden="true">✦</span> Tasks from notes
+        </button>
         {props.tasks.length === 0 && (
           <p className="hint">
             {props.hasAny ? 'Everything is on the calendar.' : 'Your tasks appear here as bubbles. Drag one onto a time, or type “Gym tomorrow 6pm” to put it straight there.'}
@@ -1588,6 +1661,7 @@ function Editor(props: {
   onPriority: (priority: Priority | undefined) => void
   onMoveTo: (day: string) => void
   today: string
+  loadOf: (day: string) => string | null
   onDone: () => void
   onUnschedule: () => void
   onDelete: () => void
@@ -1651,8 +1725,9 @@ function Editor(props: {
             ]
               .filter(([, d]) => d !== task.day)
               .map(([label, d]) => (
-                <button key={label} className="chip" onClick={() => props.onMoveTo(d)}>
+                <button key={label} className="chip move" onClick={() => props.onMoveTo(d)}>
                   {label}
+                  <small>{props.loadOf(d) ?? 'Free'}</small>
                 </button>
               ))}
           </div>

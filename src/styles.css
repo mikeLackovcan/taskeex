@@ -4435,6 +4435,105 @@ button.nb-crumb:hover {
   }
 }
 
+/* ---------- Tasks from notes, split, day load ---------- */
+
+.notes-btn {
+  flex-basis: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+  pointer-events: auto;
+}
+
+.notes-btn:hover {
+  text-decoration: underline;
+}
+
+.notes-in {
+  width: 100%;
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.notes-in:focus {
+  outline: 0;
+  border-color: var(--accent);
+}
+
+.drafts {
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+
+.drafts li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.drafts input {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 16px;
+}
+
+.drafts input:hover,
+.drafts input:focus {
+  outline: 0;
+  border-color: var(--line);
+  background: var(--bg);
+}
+
+.drafts small {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.drafts .ghost {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.qa-load {
+  color: var(--muted);
+}
+
+.qa-word.qa-split {
+  --m: var(--ink);
+}
+
+.chip.move {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  line-height: 1.15;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.chip.move small {
+  color: var(--muted);
+  font-size: 11px;
 /* ---------- ready-made mind maps ---------- */
 
 .maps-ready {
