@@ -51,17 +51,25 @@ import {
   type Repeat,
   type Task,
   usualDuration,
+  consistency,
+  type Consistency,
 } from './schedule'
 
 const STORAGE_KEY = 'taskeex.tasks.v1'
 
 /** Ticks a task done (or not) from the round check on its bubble, the way Todoist does. */
 const TickContext = createContext<(ref: string) => void>(() => {})
+/** The task just ticked, so only it plays the settle motion. */
+const JustDoneContext = createContext<string | null>(null)
 
 const PRIORITY_NAMES: Record<Priority, string> = { 1: 'Priority 1', 2: 'Priority 2', 3: 'Priority 3' }
 const TRAY = 'tray'
 /** Drop target id of a day's header: dropping there moves the task to that day and keeps its time. */
 const HEAD = 'head:'
+/** The edges that turn the week while a bubble is held on them: `page:-1` and `page:1`. */
+const PAGE = 'page:'
+/** How long a bubble rests on an edge before the week turns, and again for each further week. */
+const PAGE_MS = 700
 /** Drop target id of a day's "any time" lane: dropping there puts the task on that day with no set time. */
 const ANY = 'any:'
 const THEME_KEY = 'taskeex.theme'
@@ -141,11 +149,12 @@ const collision: CollisionDetection = (args) => {
   const pt = args.pointerCoordinates
   if (!pt) return rectIntersection(args)
   const hits = args.droppableContainers.filter((c) => holds(c.node.current, pt.x, pt.y))
+  const page = hits.find((h) => String(h.id).startsWith(PAGE))
   const head = hits.find((h) => String(h.id).startsWith(HEAD) || String(h.id).startsWith(ANY))
   const tray = hits.find((h) => h.id === TRAY)
   const inGrid = holds(document.querySelector('.grid-scroll'), pt.x, pt.y)
-  const col = inGrid ? hits.find((h) => h !== head && h !== tray) : undefined
-  const hit = head ?? tray ?? col
+  const col = inGrid ? hits.find((h) => h !== head && h !== tray && h !== page) : undefined
+  const hit = page ?? head ?? tray ?? col
   return hit ? [{ id: hit.id }] : []
 }
 
@@ -180,6 +189,15 @@ export default function App() {
   /** True while a bubble is held over a day's name or its "any time" lane. */
   const overTop = useRef(false)
   const spring = useRef<{ day: string | null; timer: number | undefined }>({ day: null, timer: undefined })
+  /** The week edge a bubble rests on, and the timer that turns the week. */
+  const paging = useRef<{ dir: number; timer: number | undefined }>({ dir: 0, timer: undefined })
+  /** Which edge is filling its ring, and a count that restarts the ring after each turn. */
+  const [pageArm, setPageArm] = useState<{ dir: number; n: number } | null>(null)
+  /** The task that was just ticked done, for its short settle motion. */
+  const [justDone, setJustDone] = useState<string | null>(null)
+  const justDoneTimer = useRef<number | undefined>(undefined)
+  /** A day column that glows for a moment after "Plan tomorrow". */
+  const [glowDay, setGlowDay] = useState<string | null>(null)
   const [theme, setTheme] = useState<Theme>(() => {
     try {
       const saved = localStorage.getItem(THEME_KEY) as Theme | null
@@ -276,6 +294,13 @@ export default function App() {
       leftCount={todayLeft.length}
       onOpen={(t) => setEditingId(refOf(t))}
       onCloseDay={() => setClosingDay(todayKey)}
+      onPlanTomorrow={() => {
+        const tomorrow = shiftKey(todayKey, 1)
+        if (isPhone) setSlide('next')
+        showDay(tomorrow)
+        setGlowDay(tomorrow)
+        window.setTimeout(() => setGlowDay((d) => (d === tomorrow ? null : d)), 1600)
+      }}
     />
   )
   // A computer shows the week. A phone shows one day, picked from a strip that starts today.
@@ -350,7 +375,12 @@ export default function App() {
       task.repeat && task.day ? toggleDoneOn(tasks, task.id, task.day) : tasks.map((t) => (t.id === task.id ? { ...t, done } : t)),
       done ? `Done: ${task.title}` : `Not done: ${task.title}`,
     )
-    if (done) navigator.vibrate?.(12)
+    if (done) {
+      navigator.vibrate?.(12)
+      setJustDone(refOf(task))
+      window.clearTimeout(justDoneTimer.current)
+      justDoneTimer.current = window.setTimeout(() => setJustDone(null), 500)
+    }
   }
 
   /** Add a task with this name at a time that was tapped on the calendar. */
@@ -426,6 +456,22 @@ export default function App() {
       window.clearTimeout(spring.current.timer)
       spring.current = { day: held, timer: held ? window.setTimeout(() => setSelectedDay(held), SPRING_MS) : undefined }
     }
+    // Resting on the left or right edge of the week turns it, a week at a time, while the bubble stays there.
+    const dir = over?.startsWith(PAGE) ? Number(over.slice(PAGE.length)) : 0
+    if (dir !== paging.current.dir) {
+      window.clearInterval(paging.current.timer)
+      paging.current = {
+        dir,
+        timer: dir
+          ? window.setInterval(() => {
+              setWeekOffset((w) => w + dir)
+              setPageArm((a) => ({ dir, n: (a?.n ?? 0) + 1 }))
+              navigator.vibrate?.(6)
+            }, PAGE_MS)
+          : undefined,
+      }
+      setPageArm(dir ? { dir, n: 0 } : null)
+    }
     const next = landingOn(e.over ? String(e.over.id) : null, String(e.active.id))
     setPreview((p) => (p?.day === next?.day && p?.start === next?.start ? p : next))
   }
@@ -433,6 +479,9 @@ export default function App() {
   function endDrag() {
     window.clearTimeout(spring.current.timer)
     spring.current = { day: null, timer: undefined }
+    window.clearInterval(paging.current.timer)
+    paging.current = { dir: 0, timer: undefined }
+    setPageArm(null)
     overTop.current = false
     setDraggingId(null)
     setPreview(null)
@@ -448,7 +497,7 @@ export default function App() {
     const task = tasks.find((t) => t.id === id)
     /** The day the dragged copy was on. */
     const from = findRef(tasks, ref)?.day
-    if (!task || !target) return
+    if (!task || !target || target.startsWith(PAGE)) return
     if (target === TRAY) {
       if (task.day) change(unschedule(tasks, id), `“${task.title}” is a bubble again`)
       return
@@ -536,6 +585,7 @@ export default function App() {
           if (t) toggleDone(t)
         }}
       >
+      <JustDoneContext.Provider value={justDone}>
       <div className="app">
         <Tray
           tasks={loose}
@@ -574,6 +624,12 @@ export default function App() {
               {weekOffset === 0 && todayLine}
             </header>
           )}
+          {!isPhone && draggingId && (
+            <>
+              <PageEdge dir={-1} arm={pageArm} />
+              <PageEdge dir={1} arm={pageArm} />
+            </>
+          )}
           <div className="grid-scroll" ref={scroller} {...swipeHandlers}>
             {!isPhone && (
               <div className="top">
@@ -594,6 +650,7 @@ export default function App() {
                   key={key}
                   day={key}
                   isToday={key === todayKey}
+                  glow={key === glowDay}
                   nowMinutes={now.getHours() * 60 + now.getMinutes()}
                   tasks={onDay(tasks, key).filter((t) => t.start !== undefined)}
                   draggingId={draggingId}
@@ -616,6 +673,7 @@ export default function App() {
           </div>
         </main>
       </div>
+      </JustDoneContext.Provider>
       </TickContext.Provider>
 
       <DragOverlay dropAnimation={null}>{dragging && <BubbleFace task={dragging} lifted />}</DragOverlay>
@@ -623,6 +681,7 @@ export default function App() {
       {editing && (
         <Editor
           task={editing}
+          lately={editing.repeat ? consistency(tasks.find((t) => t.id === editing.id)!, todayKey) : undefined}
           onClose={() => setEditingId(null)}
           onRename={(title) => setTasks((ts) => ts.map((t) => (t.id === editing.id ? { ...t, title } : t)))}
           onDuration={(d) => setTasks((ts) => resize(ts, editing.id, d))}
@@ -1318,9 +1377,24 @@ function AnyTime(props: { day: string; tasks: Task[]; draggingId: string | null;
   )
 }
 
+/** An edge of the week that turns it while a bubble rests there; its ring fills before each turn. */
+function PageEdge({ dir, arm }: { dir: number; arm: { dir: number; n: number } | null }) {
+  const { setNodeRef } = useDroppable({ id: `${PAGE}${dir}` })
+  const armed = arm?.dir === dir
+  return (
+    <div ref={setNodeRef} className={`page-edge ${dir < 0 ? 'prev' : 'next'}${armed ? ' armed' : ''}`} aria-hidden="true">
+      <span className="page-ring" key={armed ? arm!.n : 'idle'} style={{ animationDuration: `${PAGE_MS}ms` }}>
+        {dir < 0 ? '‹' : '›'}
+      </span>
+      <small>{dir < 0 ? 'Last week' : 'Next week'}</small>
+    </div>
+  )
+}
+
 function Column(props: {
   day: string
   isToday: boolean
+  glow?: boolean
   nowMinutes: number
   tasks: Task[]
   draggingId: string | null
@@ -1334,7 +1408,7 @@ function Column(props: {
     <section
       ref={setNodeRef}
       data-col={props.day}
-      className={props.isToday ? 'col today' : 'col'}
+      className={['col', props.isToday && 'today', props.glow && 'glow'].filter(Boolean).join(' ')}
       onClick={(e) => {
         // Only a tap on empty time; tasks handle their own taps.
         if (e.target !== e.currentTarget) return
@@ -1365,8 +1439,11 @@ function Bubble(props: {
 }) {
   const { task } = props
   const tick = useContext(TickContext)
-  const { setNodeRef, attributes, listeners } = useDraggable({ id: refOf(task) })
+  const justDone = useContext(JustDoneContext) === refOf(task)
   const onGrid = task.start !== undefined
+  // A done task on the grid stays where it happened, as the day's record. Untick it to move it again.
+  const locked = onGrid && !!task.done
+  const { setNodeRef, attributes, listeners } = useDraggable({ id: refOf(task), disabled: locked })
   /** The length while the bottom edge is being pulled. */
   const [stretch, setStretch] = useState<number | null>(null)
   const pull = useRef<{ y: number; from: number } | null>(null)
@@ -1379,7 +1456,9 @@ function Bubble(props: {
       ref={setNodeRef}
       {...attributes}
       {...listeners}
-      className={['bubble-btn', onGrid && 'block', stretch !== null && 'stretching'].filter(Boolean).join(' ')}
+      className={['bubble-btn', onGrid && 'block', stretch !== null && 'stretching', locked && 'locked', justDone && 'just-done']
+        .filter(Boolean)
+        .join(' ')}
       style={{
         opacity: props.hidden ? 0.25 : 1,
         ...(onGrid && { top: px(task.start!), height: px(shown.duration) }),
@@ -1392,7 +1471,7 @@ function Bubble(props: {
       onContextMenu={(e) => e.preventDefault()}
     >
       <BubbleFace task={shown} onTick={() => tick(refOf(task))} />
-      {onGrid && props.onResize && (
+      {onGrid && props.onResize && !locked && (
         <span
           className="grip"
           aria-hidden="true"
@@ -1468,6 +1547,25 @@ function BubbleFace({ task, lifted, onTick }: { task: Task; lifted?: boolean; on
   )
 }
 
+/** A repeating task's last two weeks as a quiet row of dots. A count, never a streak that can break. */
+function Lately({ lately }: { lately: Consistency }) {
+  const { days, done } = lately
+  if (!days.length) return null
+  const short = (d: string) => new Date(`${d}T00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })
+  return (
+    <div className="lately" aria-label={`Done on ${done} of the last ${days.length} days`}>
+      <span className="lately-dots" aria-hidden="true">
+        {days.map((d) => (
+          <i key={d.day} className={d.done ? 'on' : undefined} title={`${short(d.day)}${d.done ? ': done' : ''}`} />
+        ))}
+      </span>
+      <small>
+        {done} of the last {days.length === 1 ? 'day' : `${days.length} days`}
+      </small>
+    </div>
+  )
+}
+
 /** The short name of a repeat on its button. */
 const repeatLabel = (repeat: Repeat, day: string) =>
   repeat === 'daily' ? 'Every day' : repeat === 'weekdays' ? 'Weekdays' : `Every ${weekday(day, 'short')}`
@@ -1484,6 +1582,8 @@ function Editor(props: {
   onPriority: (priority: Priority | undefined) => void
   onMoveTo: (day: string) => void
   today: string
+  /** For a repeating task: how its last days went. */
+  lately?: Consistency
   onDone: () => void
   onUnschedule: () => void
   onDelete: () => void
@@ -1574,6 +1674,7 @@ function Editor(props: {
             ))}
           </div>
         )}
+        {task.repeat && props.lately && <Lately lately={props.lately} />}
         <div className="chips" role="group" aria-label="Priority">
           {[undefined, ...PRIORITIES].map((p) => (
             <button

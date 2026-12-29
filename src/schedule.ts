@@ -247,3 +247,21 @@ export function usualDuration(tasks: Task[], title: string): number | undefined 
   if (!lengths.length) return undefined
   return lengths[Math.floor((lengths.length - 1) / 2)]
 }
+
+export type Consistency = { days: { day: string; done: boolean }[]; done: number }
+
+/**
+ * How a repeating task went lately: its last `count` days up to `today` (today counts only once ticked),
+ * never before it started. A quiet count, not a streak, so one missed day costs nothing.
+ */
+export function consistency(t: Task, today: string, count = 14): Consistency {
+  const days: { day: string; done: boolean }[] = []
+  if (!t.repeat || !t.day) return { days, done: 0 }
+  const tickedToday = !!t.doneOn?.includes(today)
+  let day = tickedToday ? today : shiftDay(today, -1)
+  // Look back far enough to find `count` matching days of a weekly repeat.
+  for (let i = 0; days.length < count && i < count * 7 && day >= t.day; i++, day = shiftDay(day, -1)) {
+    if (occursOn(t, day)) days.unshift({ day, done: !!t.doneOn?.includes(day) })
+  }
+  return { days, done: days.filter((d) => d.done).length }
+}

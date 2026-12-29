@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { freeStartAt, moveToDay, setDay, nextFreeSlot, placeAt, resize, rollOver, schedule, setStart, unschedule, weekStart, dayKey, occursOn, onDay, toggleDoneOn, moveCopy, setRepeat, usualDuration, type Task } from './schedule'
+import { freeStartAt, moveToDay, setDay, nextFreeSlot, placeAt, resize, rollOver, schedule, setStart, unschedule, weekStart, dayKey, occursOn, onDay, toggleDoneOn, moveCopy, setRepeat, usualDuration, consistency, type Task } from './schedule'
 
 const t = (id: string, start: number, duration: number): Task => ({ id, title: id, duration, day: '2026-11-12', start })
 
@@ -183,5 +183,32 @@ describe('usualDuration', () => {
     const t = (title: string, duration: number) => ({ id: title + duration, title, duration })
     expect(usualDuration([t('Gym', 60), t('gym ', 90), t('Gym', 45), t('Read', 20)], 'gym')).toBe(60)
     expect(usualDuration([t('Gym', 60)], 'Swim')).toBeUndefined()
+  })
+})
+
+describe('consistency', () => {
+  const gym: Task = { id: 'g', title: 'Gym', duration: 60, day: '2026-12-01', repeat: 'daily', doneOn: ['2026-12-02', '2026-12-04', '2026-12-05'] }
+  it('counts the days done since the task started, leaving out today until it is ticked', () => {
+    const c = consistency(gym, '2026-12-06')
+    expect(c.days.map((d) => d.day)).toEqual(['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'])
+    expect(c.done).toBe(3)
+  })
+  it('counts today once it is done', () => {
+    const c = consistency({ ...gym, doneOn: [...gym.doneOn!, '2026-12-06'] }, '2026-12-06')
+    expect(c.days[c.days.length - 1]).toEqual({ day: '2026-12-06', done: true })
+    expect(c.done).toBe(4)
+  })
+  it('keeps to the last 14 days', () => {
+    const c = consistency(gym, '2026-12-29')
+    expect(c.days).toHaveLength(14)
+    expect(c.days[0].day).toBe('2026-12-15')
+  })
+  it('only counts the days a weekly repeat falls on', () => {
+    const c = consistency({ ...gym, repeat: 'weekly', doneOn: ['2026-12-08'] }, '2026-12-20')
+    expect(c.days.map((d) => d.day)).toEqual(['2026-12-01', '2026-12-08', '2026-12-15'])
+    expect(c.done).toBe(1)
+  })
+  it('is empty for a one-off task', () => {
+    expect(consistency({ id: 'a', title: 'a', duration: 30, day: '2026-12-01' }, '2026-12-06').days).toEqual([])
   })
 })

@@ -3852,3 +3852,183 @@ button.nb-crumb:hover {
 .mm-pop-color {
   width: min(360px, calc(100% - 20px));
 }
+
+/* ---------- turning the week while dragging ---------- */
+
+.calendar {
+  position: relative;
+}
+
+.page-edge {
+  position: absolute;
+  z-index: 30;
+  top: 64px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 52px;
+  border-radius: 16px;
+  color: var(--accent);
+  background: linear-gradient(to var(--toward), transparent, color-mix(in srgb, var(--accent-soft) 85%, transparent));
+  pointer-events: none;
+  animation: edge-in 0.18s ease-out;
+}
+
+.page-edge.prev {
+  --toward: left;
+  left: 0;
+}
+
+.page-edge.next {
+  --toward: right;
+  right: max(16px, env(safe-area-inset-right, 0px));
+}
+
+.page-edge small {
+  font-size: 11px;
+  font-weight: 600;
+  writing-mode: vertical-rl;
+  opacity: 0.8;
+}
+
+.page-edge.prev small {
+  rotate: 180deg;
+}
+
+@property --fill {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 0%;
+}
+
+.page-ring {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font: 600 22px/1 var(--display);
+  background:
+    radial-gradient(circle, var(--panel) 58%, transparent 60%),
+    conic-gradient(var(--accent) var(--fill), color-mix(in srgb, var(--accent) 18%, transparent) 0);
+  box-shadow: 0 2px 8px rgba(20, 33, 61, 0.12);
+}
+
+.page-edge.armed .page-ring {
+  animation: ring-fill linear forwards;
+}
+
+.page-edge.armed {
+  background: linear-gradient(to var(--toward), transparent, var(--accent-soft));
+}
+
+@keyframes ring-fill {
+  to {
+    --fill: 100%;
+  }
+}
+
+@keyframes edge-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- a finished task settles and stays put ---------- */
+
+.bubble-btn .bubble {
+  transition: opacity 0.3s ease;
+}
+
+.bubble-btn.just-done .bubble {
+  animation: settle 0.34s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes settle {
+  40% {
+    scale: 0.94;
+  }
+  to {
+    scale: 1;
+  }
+}
+
+.bubble-btn.locked {
+  cursor: pointer;
+}
+
+/* ---------- all clear, and the day it points to ---------- */
+
+.today-line.all-clear .tl-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.tl-clear b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.tl-check {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.tl-check::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 3px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+.col.glow {
+  animation: col-glow 1.6s ease-out;
+}
+
+@keyframes col-glow {
+  20% {
+    background-color: color-mix(in srgb, var(--accent-soft) 80%, transparent);
+  }
+}
+
+/* ---------- how a repeating task went lately ---------- */
+
+.lately {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: -2px 0 12px;
+}
+
+.lately-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.lately-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.lately-dots i.on {
+  background: var(--accent);
+}
+
+.lately small {
+  color: var(--muted);
+}
