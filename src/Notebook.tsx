@@ -121,9 +121,9 @@ export function Notebook(props: Props) {
     setPicking(false)
   }
 
-  const addPage = (parent?: string, openIt = true, title = '') => {
+  const addPage = (parent?: string, openIt = true, title = '', extra: Partial<Page> = {}) => {
     const { key, page: p } = newPage(parent, title)
-    props.setJournal((j) => ({ ...j, [key]: p }))
+    props.setJournal((j) => ({ ...j, [key]: { ...p, ...extra } }))
     if (parent) setOpen((s) => new Set(s).add(parent))
     if (openIt) go(key)
     return key
@@ -295,6 +295,19 @@ export function Notebook(props: Props) {
               </button>
             )}
           </div>
+          <button
+            type="button"
+            className="nb-row nb-tool"
+            onClick={() => {
+              const t = TEMPLATES.find((x) => x.id === 'mindmap')!
+              addPage(undefined, true, t.name, { icon: t.icon, blocks: t.blocks() })
+            }}
+          >
+            <span className="nb-icon" aria-hidden="true">
+              🧠
+            </span>
+            <span className="nb-name">New mind map</span>
+          </button>
           <button type="button" className={`nb-row nb-tool nb-trash${openKey === TRASH ? ' on' : ''}`} onClick={() => go(TRASH)}>
             <span className="nb-icon" aria-hidden="true">
               🗑️

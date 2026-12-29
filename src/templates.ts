@@ -1,5 +1,5 @@
 // Ready-made starts for an empty page.
-import { block, newId, type Block, type BlockType } from './journal'
+import { block, fresh, type Block, type BlockType } from './journal'
 
 export type Template = { id: string; name: string; icon: string; forDay?: boolean; blocks: () => Block[] }
 
@@ -72,6 +72,13 @@ export const TEMPLATES: Template[] = [
     ]),
   },
   {
+    id: 'mindmap',
+    name: 'Mind map',
+    icon: '🧠',
+    forDay: true,
+    blocks: make([['mindmap'], ['text']]),
+  },
+  {
     id: 'reading',
     name: 'Reading notes',
     icon: '📚',
@@ -89,7 +96,7 @@ export const TEMPLATES: Template[] = [
 /** A fresh copy of saved blocks, with new ids and ticks cleared, for the person's own template. */
 export const fromSaved = (blocks: Block[]): Block[] =>
   blocks.map((b) => {
-    const c: Block = { ...b, id: newId() }
+    const c: Block = fresh(b)
     if (c.type === 'todo') c.checked = false
     return c
   })
