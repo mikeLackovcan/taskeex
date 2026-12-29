@@ -43,3 +43,40 @@ export async function askGemini(sentence: string, now = new Date()): Promise<Par
   const result = await model.generateContent(prompt)
   return JSON.parse(result.response.text())
 }
+
+const tasksSchema = Schema.object({
+  properties: {
+    tasks: Schema.array({
+      items: Schema.string(),
+      maxItems: 30,
+      description: 'One line per task, in the quick add form described in the prompt.',
+    }),
+  },
+})
+
+let tasksModel: ReturnType<typeof getGenerativeModel> | null = null
+
+/**
+ * Finds the to-do tasks in pasted notes, like Todoist's "Extract tasks". Each comes back as a
+ * line the task box understands ("Send deck friday p1"), so the person sees and edits plain text
+ * before anything is added.
+ */
+export async function askTasks(notes: string, now = new Date()): Promise<string[]> {
+  tasksModel ??= getGenerativeModel(getAI(app, { backend: new GoogleAIBackend() }), {
+    model: MODEL,
+    generationConfig: { responseMimeType: 'application/json', responseSchema: tasksSchema, temperature: 0 },
+  })
+  const today = `${dayKey(now)} (${now.toLocaleDateString('en', { weekday: 'long' })})`
+  const prompt = [
+    'Pick out the things to do in these notes, for a to-do app. Leave out anything already done or only background.',
+    'Write each task as one short line: a short name starting with a verb, then, only if the notes say so:',
+    'a day (today, tomorrow, monday, next week, in 3 days), a time (6pm, 18:00, 6-7pm), a length (30m, 1h),',
+    'a repeat (every day, weekdays, every monday), and p1 for something urgent or important.',
+    'Never invent a day or time. Write in the language of the notes. At most 30 tasks.',
+    `Today is ${today}.`,
+    `Notes: """${notes.slice(0, 6000)}"""`,
+  ].join('\n')
+  const result = await tasksModel.generateContent(prompt)
+  const out = JSON.parse(result.response.text()) as { tasks?: unknown }
+  return Array.isArray(out.tasks) ? out.tasks.filter((t): t is string => typeof t === 'string' && !!t.trim()).map((t) => t.trim()) : []
+}
