@@ -3,11 +3,15 @@ import { updatedLabel, useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd, type QuickAdd } from './quickadd'
-import { JournalIcon, Notebook } from './Notebook'
+import { Notebook } from './Notebook'
+import { NavBar } from './NavBar'
+import { MindMapsHome } from './MindMapsHome'
+import { isMindMapPage, noteToOpen, sectionOf, type Section } from './nav'
+import { TEMPLATES } from './templates'
 import { CloseDaySheet } from './CloseDaySheet'
 import { TodayLine } from './TodayLine'
 import { doneOn, leftovers } from './review'
-import { isDayKey, isEmpty, type Journal } from './journal'
+import { isDayKey, isEmpty, newPage, type Journal } from './journal'
 import { useJournalCloud, type SyncState } from './useJournalCloud'
 import { GoogleG } from './GoogleG'
 import {
@@ -67,6 +71,7 @@ const HEAD = 'head:'
 const ANY = 'any:'
 const THEME_KEY = 'taskeex.theme'
 const JOURNAL_KEY = 'taskeex.journal.v1'
+const LAST_NOTE_KEY = 'taskeex.lastNote.v1'
 
 function loadJournal(): Journal {
   try {
@@ -209,6 +214,16 @@ export default function App() {
   /** The day being closed: what to do with the tasks that did not happen. */
   const [closingDay, setClosingDay] = useState<string | null>(null)
   const journalSync = useJournalCloud(cloud.account, journal, setJournal)
+  /** The list of mind maps is showing (the Mind maps tab with no map open). */
+  const [mapsHome, setMapsHome] = useState(false)
+  const section = sectionOf(journal, journalDay, mapsHome)
+  // The Notes tab goes back to the note last looked at.
+  const lastNote = useRef<string | null>(localStorage.getItem(LAST_NOTE_KEY))
+  useEffect(() => {
+    if (!journalDay || isDayKey(journalDay) || !journal[journalDay] || isMindMapPage(journal, journalDay)) return
+    lastNote.current = journalDay
+    localStorage.setItem(LAST_NOTE_KEY, journalDay)
+  }, [journalDay, journal])
   useEffect(() => {
     try {
       localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal))
@@ -297,6 +312,32 @@ export default function App() {
   function showDay(day: string) {
     if (isPhone) setSelectedDay(day)
     else setWeekOffset(Math.round((weekStart(new Date(`${day}T00:00`)).getTime() - weekStart(now).getTime()) / (7 * 86_400_000)))
+  }
+
+  /** Switch to one of the four sections from the tab bar. */
+  function goTo(to: Section) {
+    if (to === 'tasks') {
+      setMapsHome(false)
+      setJournalDay(null)
+    } else if (to === 'journal') {
+      setMapsHome(false)
+      // From the planner, the day being looked at; tapping Journal again goes to today.
+      const day = section !== 'journal' && isPhone ? selectedDay : todayKey
+      setJournalDay(day)
+      showDay(day)
+    } else if (to === 'notes') {
+      setMapsHome(false)
+      let key = noteToOpen(journal, lastNote.current)
+      if (!key) {
+        const made = newPage()
+        key = made.key
+        setJournal((j) => ({ ...j, [made.key]: made.page }))
+      }
+      setJournalDay(key)
+    } else {
+      setJournalDay(null)
+      setMapsHome(true)
+    }
   }
 
   /** Add a task typed in one line. "Gym tomorrow 6pm 1h" goes straight onto the calendar. */
@@ -550,7 +591,6 @@ export default function App() {
           cloud={cloud}
           onAccount={() => setAccountOpen(true)}
           onSpread={() => setSpreadOpen(true)}
-          onJournal={() => setJournalDay(isPhone ? selectedDay : todayKey)}
         >
           {isPhone && selectedDay === todayKey && todayLine}
           {isPhone && heads}
@@ -688,6 +728,25 @@ export default function App() {
         />
       )}
 
+      {mapsHome && !journalDay && (
+        <MindMapsHome
+          journal={journal}
+          onOpen={(key) => {
+            setMapsHome(false)
+            setJournalDay(key)
+          }}
+          onNew={() => {
+            const t = TEMPLATES.find((x) => x.id === 'mindmap')!
+            const { key, page } = newPage(undefined, t.name)
+            setJournal((j) => ({ ...j, [key]: { ...page, icon: t.icon, blocks: t.blocks() } }))
+            setMapsHome(false)
+            setJournalDay(key)
+          }}
+        />
+      )}
+
+      <NavBar current={section} onGo={goTo} />
+
       {journalDay && (
         <Notebook
           journal={journal}
@@ -699,7 +758,11 @@ export default function App() {
             setJournalDay(key)
             if (isDayKey(key)) showDay(key)
           }}
-          onClose={() => setJournalDay(null)}
+          onClose={() => {
+            // Closing a mind map goes back to the list of maps; anything else, to the planner.
+            if (section === 'maps') setMapsHome(true)
+            setJournalDay(null)
+          }}
           todayKey={todayKey}
           doneOn={(day) => doneOn(tasks, day)}
           leftCount={(day) => leftovers(tasks, day).length}
@@ -851,7 +914,6 @@ function Tray(props: {
   cloud: Cloud
   onAccount: () => void
   onSpread: () => void
-  onJournal: () => void
   children?: React.ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: TRAY })
@@ -938,9 +1000,6 @@ function Tray(props: {
             +
           </button>
         )}
-        <button type="button" className="ghost theme" onClick={props.onJournal} aria-label="Journal" title="Journal">
-          <JournalIcon />
-        </button>
         <button
           type="button"
           className="ghost theme"
