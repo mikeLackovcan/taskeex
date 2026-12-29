@@ -2,9 +2,24 @@
 // These values identify the project; they are not secrets and are safe to commit.
 // While they are empty, Taskeex keeps tasks on the device only and shows no sign-in.
 // docs/firebase-setup.md explains where they come from.
+/** The live site, which serves Google's sign-in pages itself. */
+const SITE = 'taskeex.vercel.app'
+
+/**
+ * Turn on once Google Cloud lists https://taskeex.vercel.app/__/auth/handler as an Authorized
+ * redirect URI of the web client. Until then Google refuses sign-in through the site itself.
+ */
+export const sameSiteAuth = false
+
 export const firebaseConfig = {
   apiKey: 'AIzaSyCKnQovKTwzryfED_0LVcz3q-y587DN6N8',
-  authDomain: 'taskeex-9dcbe.firebaseapp.com',
+  // On the live site, Google's sign-in pages are served from the site itself (see vercel.json),
+  // so phones and browsers that block other sites' storage can still finish signing in.
+  // Needs sameSiteAuth (above).
+  authDomain:
+    sameSiteAuth && typeof location !== 'undefined' && location.hostname === SITE
+      ? SITE
+      : 'taskeex-9dcbe.firebaseapp.com',
   projectId: 'taskeex-9dcbe',
   appId: '1:337323767411:web:6cbcbd7f34175f38321c06',
 }

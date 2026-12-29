@@ -3,12 +3,17 @@ import { updatedLabel, useCloud, type Cloud } from './useCloud'
 import { applyPlan, cleanRule, describeRule, planSpread, readRule, type SpreadRule } from './spread'
 import { cloudConfigured } from './firebase-config'
 import { readQuickAdd, type QuickAdd } from './quickadd'
-import { JournalIcon, Notebook } from './Notebook'
+import { Notebook } from './Notebook'
+import { NavBar } from './NavBar'
+import { MindMapsHome } from './MindMapsHome'
+import { isMindMapPage, noteToOpen, sectionOf, type Section } from './nav'
+import { TEMPLATES } from './templates'
 import { CloseDaySheet } from './CloseDaySheet'
 import { TodayLine } from './TodayLine'
 import { doneOn, leftovers } from './review'
-import { isDayKey, isEmpty, type Journal } from './journal'
-import { useJournalCloud } from './useJournalCloud'
+import { isDayKey, isEmpty, newPage, type Journal } from './journal'
+import { useJournalCloud, type SyncState } from './useJournalCloud'
+import { GoogleG } from './GoogleG'
 import {
   DndContext,
   DragOverlay,
@@ -66,6 +71,7 @@ const HEAD = 'head:'
 const ANY = 'any:'
 const THEME_KEY = 'taskeex.theme'
 const JOURNAL_KEY = 'taskeex.journal.v1'
+const LAST_NOTE_KEY = 'taskeex.lastNote.v1'
 
 function loadJournal(): Journal {
   try {
@@ -208,6 +214,16 @@ export default function App() {
   /** The day being closed: what to do with the tasks that did not happen. */
   const [closingDay, setClosingDay] = useState<string | null>(null)
   const journalSync = useJournalCloud(cloud.account, journal, setJournal)
+  /** The list of mind maps is showing (the Mind maps tab with no map open). */
+  const [mapsHome, setMapsHome] = useState(false)
+  const section = sectionOf(journal, journalDay, mapsHome)
+  // The Notes tab goes back to the note last looked at.
+  const lastNote = useRef<string | null>(localStorage.getItem(LAST_NOTE_KEY))
+  useEffect(() => {
+    if (!journalDay || isDayKey(journalDay) || !journal[journalDay] || isMindMapPage(journal, journalDay)) return
+    lastNote.current = journalDay
+    localStorage.setItem(LAST_NOTE_KEY, journalDay)
+  }, [journalDay, journal])
   useEffect(() => {
     try {
       localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal))
@@ -296,6 +312,32 @@ export default function App() {
   function showDay(day: string) {
     if (isPhone) setSelectedDay(day)
     else setWeekOffset(Math.round((weekStart(new Date(`${day}T00:00`)).getTime() - weekStart(now).getTime()) / (7 * 86_400_000)))
+  }
+
+  /** Switch to one of the four sections from the tab bar. */
+  function goTo(to: Section) {
+    if (to === 'tasks') {
+      setMapsHome(false)
+      setJournalDay(null)
+    } else if (to === 'journal') {
+      setMapsHome(false)
+      // From the planner, the day being looked at; tapping Journal again goes to today.
+      const day = section !== 'journal' && isPhone ? selectedDay : todayKey
+      setJournalDay(day)
+      showDay(day)
+    } else if (to === 'notes') {
+      setMapsHome(false)
+      let key = noteToOpen(journal, lastNote.current)
+      if (!key) {
+        const made = newPage()
+        key = made.key
+        setJournal((j) => ({ ...j, [made.key]: made.page }))
+      }
+      setJournalDay(key)
+    } else {
+      setJournalDay(null)
+      setMapsHome(true)
+    }
   }
 
   /** Add a task typed in one line. "Gym tomorrow 6pm 1h" goes straight onto the calendar. */
@@ -549,7 +591,6 @@ export default function App() {
           cloud={cloud}
           onAccount={() => setAccountOpen(true)}
           onSpread={() => setSpreadOpen(true)}
-          onJournal={() => setJournalDay(isPhone ? selectedDay : todayKey)}
         >
           {isPhone && selectedDay === todayKey && todayLine}
           {isPhone && heads}
@@ -687,17 +728,41 @@ export default function App() {
         />
       )}
 
+      {mapsHome && !journalDay && (
+        <MindMapsHome
+          journal={journal}
+          onOpen={(key) => {
+            setMapsHome(false)
+            setJournalDay(key)
+          }}
+          onNew={() => {
+            const t = TEMPLATES.find((x) => x.id === 'mindmap')!
+            const { key, page } = newPage(undefined, t.name)
+            setJournal((j) => ({ ...j, [key]: { ...page, icon: t.icon, blocks: t.blocks() } }))
+            setMapsHome(false)
+            setJournalDay(key)
+          }}
+        />
+      )}
+
+      <NavBar current={section} onGo={goTo} />
+
       {journalDay && (
         <Notebook
           journal={journal}
           setJournal={setJournal}
           openKey={journalDay}
           sync={journalSync}
+          onSignIn={cloud.configured && cloud.account === null ? () => setAccountOpen(true) : undefined}
           onOpen={(key) => {
             setJournalDay(key)
             if (isDayKey(key)) showDay(key)
           }}
-          onClose={() => setJournalDay(null)}
+          onClose={() => {
+            // Closing a mind map goes back to the list of maps; anything else, to the planner.
+            if (section === 'maps') setMapsHome(true)
+            setJournalDay(null)
+          }}
           todayKey={todayKey}
           doneOn={(day) => doneOn(tasks, day)}
           leftCount={(day) => leftovers(tasks, day).length}
@@ -742,7 +807,7 @@ export default function App() {
         />
       )}
 
-      {accountOpen && <AccountSheet cloud={cloud} onClose={() => setAccountOpen(false)} />}
+      {accountOpen && <AccountSheet cloud={cloud} notebook={journalSync} onClose={() => setAccountOpen(false)} />}
 
       {spreadOpen && (
         <SpreadSheet
@@ -849,7 +914,6 @@ function Tray(props: {
   cloud: Cloud
   onAccount: () => void
   onSpread: () => void
-  onJournal: () => void
   children?: React.ReactNode
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: TRAY })
@@ -878,10 +942,17 @@ function Tray(props: {
 
   return (
     <aside ref={setNodeRef} className={`tray${isOver ? ' over' : ''}`}>
-      <h1 className="wordmark">
-        <i aria-hidden="true" />
-        taskeex
-      </h1>
+      <div className="tray-top">
+        <h1 className="wordmark">
+          <i aria-hidden="true" />
+          taskeex
+        </h1>
+        {props.cloud.configured && (
+          <span className="acct-wide">
+            <AccountButton cloud={props.cloud} onClick={props.onAccount} />
+          </span>
+        )}
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault()
@@ -929,9 +1000,6 @@ function Tray(props: {
             +
           </button>
         )}
-        <button type="button" className="ghost theme" onClick={props.onJournal} aria-label="Journal" title="Journal">
-          <JournalIcon />
-        </button>
         <button
           type="button"
           className="ghost theme"
@@ -941,7 +1009,11 @@ function Tray(props: {
         >
           <ThemeIcon theme={props.theme} />
         </button>
-        {props.cloud.configured && <AccountButton cloud={props.cloud} onClick={props.onAccount} />}
+        {props.cloud.configured && (
+          <span className="acct-narrow">
+            <AccountButton cloud={props.cloud} onClick={props.onAccount} />
+          </span>
+        )}
       </form>
       {q && <QuickHint q={q} onKeep={(word) => setIgnore((w) => [...w, word])} />}
       <div className="bubbles">
@@ -968,23 +1040,26 @@ function Tray(props: {
 const needsAttention = (cloud: Cloud) => !!cloud.account && (cloud.calendar === 'reconnect' || !!cloud.error)
 
 function AccountButton({ cloud, onClick }: { cloud: Cloud; onClick: () => void }) {
-  const label = !cloud.account
-    ? 'Sign in to sync'
-    : needsAttention(cloud)
-      ? 'Account: needs attention'
-      : `Account: ${cloud.account.email}`
+  if (!cloud.account)
+    // Signed out: a button that says what it does, so saving to the account is easy to find.
+    return (
+      <button type="button" className="signin-pill" onClick={onClick} title="Sign in with Google to save and sync">
+        <GoogleG />
+        <span>Sign in</span>
+      </button>
+    )
+  const label = needsAttention(cloud) ? 'Account: needs attention' : `Account: ${cloud.account.email}`
   return (
     <button type="button" className="ghost theme account" onClick={onClick} aria-label={label} title={label}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-        <circle cx="12" cy="8.5" r="3.6" />
-        <path d="M4.8 20c.9-3.6 3.8-5.4 7.2-5.4s6.3 1.8 7.2 5.4" />
-      </svg>
-      {cloud.account && <i className={needsAttention(cloud) ? 'dot warn' : 'dot'} aria-hidden="true" />}
+      <span className="avatar" aria-hidden="true">
+        {(cloud.account.email[0] ?? '?').toUpperCase()}
+      </span>
+      <i className={needsAttention(cloud) ? 'dot warn' : 'dot'} aria-hidden="true" />
     </button>
   )
 }
 
-function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void }) {
+function AccountSheet({ cloud, notebook, onClose }: { cloud: Cloud; notebook: SyncState; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
@@ -1003,12 +1078,17 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
         {!account ? (
           <>
             <p className="sheet-note">
-              Sign in to see the same tasks on your phone and computer, and to get reminders from Google Calendar.
-              The tasks already here come with you.
+              Sign in with Google to keep your tasks, journal, notebook pages and mind maps in your account, the
+              same on your phone and computer, with reminders from Google Calendar. What is already here comes with
+              you.
+            </p>
+            <p className="sheet-note small">
+              Google may say it hasn't verified Taskeex. That is expected for a new app: tap Advanced, then Go to
+              Taskeex.
             </p>
             <div className="sheet-actions">
-              <button className="primary" onClick={cloud.signIn} disabled={account === undefined}>
-                Sign in with Google
+              <button className="primary google" onClick={cloud.signIn} disabled={account === undefined}>
+                <GoogleG /> Sign in with Google
               </button>
             </div>
           </>
@@ -1021,6 +1101,15 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
                 {cloud.savedAt && <small className="when">{updatedLabel(cloud.savedAt)}</small>}
               </span>
               <span className="state ok">Syncing</span>
+            </div>
+            <div className="row">
+              <span>
+                Journal, notebook and mind maps
+                <small>{NOTEBOOK_STATE[notebook]}</small>
+              </span>
+              <span className={notebook === 'waiting' ? 'state warn' : 'state ok'}>
+                {notebook === 'synced' ? 'Saved' : notebook === 'saving' ? 'Saving' : notebook === 'waiting' ? 'Waiting' : 'This device'}
+              </span>
             </div>
             <div className="row">
               <span>
@@ -1063,6 +1152,13 @@ function AccountSheet({ cloud, onClose }: { cloud: Cloud; onClose: () => void })
       </div>
     </div>
   )
+}
+
+const NOTEBOOK_STATE: Record<SyncState, string> = {
+  local: 'Kept on this device only.',
+  saving: 'Saving your latest changes to your account.',
+  synced: 'Saved in your account and on every device you sign in on.',
+  waiting: 'Kept on this device. They will be saved to your account when the connection is back.',
 }
 
 const SUGGESTIONS = ['Every other day, 6 to 8 pm', 'One a day, evenings', 'Weekdays, mornings', 'Today']

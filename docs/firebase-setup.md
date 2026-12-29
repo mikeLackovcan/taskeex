@@ -13,6 +13,11 @@ free plan ("Spark"); no card is needed.
    **Google**, switch it on, pick a support email and save.
 3. Still in Authentication, open **Settings → Authorized domains** and add the address the app
    is served from, without `https://`. For GitHub Pages that is `mikelackovcan.github.io`; on Vercel it is `taskeex.vercel.app`.
+   On `taskeex.vercel.app` the app serves Google's sign-in pages itself (the `/__/auth` rewrite in
+   [`vercel.json`](../vercel.json)), so phones and browsers that block other sites' storage can finish
+   signing in. For that, open <https://console.cloud.google.com/apis/credentials?project=taskeex-9dcbe>,
+   open the **Web client (auto created by Google Service)** and add
+   `https://taskeex.vercel.app/__/auth/handler` under **Authorized redirect URIs**, then save.
 4. Open **Build → Firestore Database → Create database**. Choose a location near you and
    **production mode**.
 5. In Firestore, open the **Rules** tab, replace the text with the contents of
